@@ -87,6 +87,29 @@ TEST_F(InputTest, RelaxMethod)
     EXPECT_EQ(find_label("relax_new", readinput.input_lists), readinput.input_lists.end());
 }
 
+TEST_F(InputTest, DeltaSpinLambdaStrategyUsesOriginalValues)
+{
+    ModuleIO::ReadInput readinput(0);
+    Parameter param;
+    auto it = find_label("sc_lambda_strategy", readinput.input_lists);
+    ASSERT_NE(it, readinput.input_lists.end());
+    EXPECT_EQ(it->second.default_value, "bfgs");
+    EXPECT_EQ(param.inp.sc_lambda_strategy, "bfgs");
+
+    for (const std::string strategy :
+         {"bfgs", "bfgs2", "linear_response", "augmented_lagrangian", "hybrid_delayed", "linear_scan"})
+    {
+        it->second.str_values = {strategy};
+        it->second.read_value(it->second, param);
+        it->second.check_value(it->second, param);
+        EXPECT_EQ(param.inp.sc_lambda_strategy, strategy);
+    }
+
+    it->second.str_values = {"lcao_ritz"};
+    it->second.read_value(it->second, param);
+    EXPECT_EXIT(it->second.check_value(it->second, param), ::testing::ExitedWithCode(1), "");
+}
+
 TEST_F(InputTest, PccSelectionAndUnsupportedCombinations)
 {
     ModuleIO::ReadInput readinput(0);

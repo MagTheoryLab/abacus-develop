@@ -606,8 +606,6 @@ void ESolver_KS_LCAO<TK, TR>::hamilt2rho_single(UnitCell& ucell, int istep, int 
         spinconstrain::SpinConstrain<TK>& sc = spinconstrain::SpinConstrain<TK>::getScInstance();
         const int outer_step = iter - 1;
         auto* lcao_solver = this->cusolver_lcao_.get();
-        const bool use_lcao_ritz = this->inp_->sc_lambda_strategy == "lcao_ritz"
-                                  && this->inp_->device == "gpu" && this->inp_->nspin == 4;
         if (this->inp_->sc_lambda_strategy == "linear_scan")
         {
             sc.run_lambda_linear_scan(outer_step, log, lcao_solver);
@@ -616,9 +614,11 @@ void ESolver_KS_LCAO<TK, TR>::hamilt2rho_single(UnitCell& ucell, int istep, int 
         else if (sc.mag_converged() || (this->drho > 0 && this->drho < this->inp_->sc_scf_thr))
         {
             using spinconstrain::LcaoRitzMode;
-            auto ritz_mode = use_lcao_ritz ? LcaoRitzMode::trials : LcaoRitzMode::disabled;
-            if (use_lcao_ritz && this->drho > this->scf_thr && iter < this->maxniter
-                && this->inp_->calculation != "nscf" && this->inp_->esolver_type == "ksdft"
+            const bool ritz_available = lcao_solver != nullptr && this->inp_->device == "gpu"
+                                        && this->inp_->calculation == "scf" && !this->inp_->decay_grad_switch;
+            auto ritz_mode = ritz_available ? LcaoRitzMode::trials : LcaoRitzMode::disabled;
+            if (ritz_available && this->drho > this->scf_thr && iter < this->maxniter
+                && this->inp_->esolver_type == "ksdft"
                 && this->inp_->bndpar == 1 && !this->inp_->scf_os_stop && !this->inp_->dft_plus_u
                 && !this->inp_->deepks_scf && !this->inp_->rdmft && !this->exx_info_.info_global.cal_exx)
             {

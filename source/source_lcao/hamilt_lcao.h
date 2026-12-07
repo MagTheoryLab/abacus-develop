@@ -179,6 +179,7 @@ class HamiltLCAO : public Hamilt<TK>
     bool updateHk_impl(int ik, LcaoFolding folding);
 #ifdef __CUDA
     // Geometry-owned metadata; numerical H(R) validity is tracked separately.
+    bool host_hr_required_ = false;
     std::unique_ptr<FoldingHrGpu> h_fold_;
     std::unique_ptr<FoldingHrGpu> s_fold_;
 #endif

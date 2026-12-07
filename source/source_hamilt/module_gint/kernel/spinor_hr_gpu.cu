@@ -37,16 +37,14 @@ __global__ void pack_spinor(int n, const int2* map, const double* v0, const doub
     const int offset = map[i].x;
     const int code = map[i].y;
     double2 value = make_double2(0.0, 0.0);
-    // Preserve the existing Gint channel/sign convention, including the
-    // down/down channel and conjugation of reverse atom pairs.
-    switch (code & 3)
+    // Spatial transposition preserves each real Pauli channel. The spin indices set the sign of i*Vy.
+    switch (code)
     {
     case 0: value.x = v0[offset] + vz[offset]; break;
     case 1: if (transverse) value = make_double2(vx[offset], -vy[offset]); break;
     case 2: if (transverse) value = make_double2(vx[offset], vy[offset]); break;
     case 3: value.x = v0[offset] - vz[offset]; break;
     }
-    if (code & 4) value.y = -value.y;
     output[i] = value;
 }
 
@@ -203,7 +201,7 @@ SpinorHrGpu::SpinorHrGpu(const hamilt::HContainer<double>& source,
                     const int offset = reverse ? (ci / 2) * source_cols + ri / 2
                                                : (ri / 2) * source_cols + ci / 2;
                     const int source_index = base + offset;
-                    const int code = 2 * (ri % 2) + ci % 2 + (reverse ? 4 : 0);
+                    const int code = 2 * (ri % 2) + ci % 2;
                     const int2 entry = make_int2(source_index, code);
                     mapping.push_back(entry);
                     const int local_index = index - begin;

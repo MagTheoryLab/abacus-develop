@@ -154,6 +154,9 @@ jobs:
             grep -q '==> HSolverLCAO::dm_from_cusolver[[:space:]]' scf_dm/OUT.autotest/running_scf.log
           done
 
+      - name: Compare spinor cuSolver H(R) with CPU ScaLAPACK
+        run: bash tests/integrate/validation_tools/check_spinor_cusolver.sh
+
       - name: Test tests_basic_nao_multik on GPU
         run: |
           cd tests/tests_basic_nao_multik

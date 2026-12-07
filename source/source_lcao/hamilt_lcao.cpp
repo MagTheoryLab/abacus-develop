@@ -48,7 +48,7 @@ bool HamiltLCAO<std::complex<double>, std::complex<double>>::updateHk_device(
 {
     // These operators also contribute directly in k space. Keep their existing
     // folding/gauge workflow intact, before mutating any real-space state.
-    bool has_delta_spin = false;
+    bool assemble_host_hr = this->host_hr_required_;
     for (auto* op = this->ops; op != nullptr; op = op->next_op)
     {
         if (op->get_cal_type() == calculation_type::lcao_deepks
@@ -69,17 +69,17 @@ bool HamiltLCAO<std::complex<double>, std::complex<double>>::updateHk_device(
         {
             return false;
         }
-        has_delta_spin = has_delta_spin || op->get_cal_type() == calculation_type::lcao_sc_lambda;
+        assemble_host_hr = assemble_host_hr || op->get_cal_type() == calculation_type::lcao_sc_lambda;
     }
-    // DeltaSpin updates the complete host H(R) in place, including Veff.
-    const LcaoFolding folding = has_delta_spin ? LcaoFolding::DeviceWithHostHR : LcaoFolding::Device;
+    // Host consumers and DeltaSpin need the same complete H(R) that is folded on the GPU.
+    const LcaoFolding folding = assemble_host_hr ? LcaoFolding::DeviceWithHostHR : LcaoFolding::Device;
     const bool hr_changed = this->updateHk_impl(ik, folding);
     if (!this->h_fold_)
     {
         this->h_fold_.reset(new FoldingHrGpu(*this->hR, this->kv->kvec_d));
         this->h_fold_->upload(*this->hR);
     }
-    else if (has_delta_spin && hr_changed)
+    else if (assemble_host_hr && hr_changed)
     {
         this->h_fold_->upload(*this->hR);
     }
@@ -88,7 +88,7 @@ bool HamiltLCAO<std::complex<double>, std::complex<double>>::updateHk_device(
         this->s_fold_.reset(new FoldingHrGpu(*this->sR, this->kv->kvec_d));
         this->s_fold_->upload(*this->sR);
     }
-    if (has_delta_spin)
+    if (assemble_host_hr)
     {
         h = this->h_fold_->fold(ik);
         s = this->s_fold_->fold(ik);
@@ -181,6 +181,9 @@ HamiltLCAO<TK, TR>::HamiltLCAO(const UnitCell& ucell,
     // so those methods do not read global PARAM
     this->nspin = inp.nspin;
     this->vl_in_h = inp.vl_in_h;
+#ifdef __CUDA
+    this->host_hr_required_ = inp.device != "gpu" || inp.out_hsr[0] != 0;
+#endif
 
     // Real space Hamiltonian is inited with template TR
     this->hR.reset(new HContainer<TR>(paraV));

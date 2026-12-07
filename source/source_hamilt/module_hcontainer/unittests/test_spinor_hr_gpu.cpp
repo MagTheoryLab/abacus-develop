@@ -35,9 +35,8 @@ TEST(SpinorHrGpu, DistributedPauliOracleAndReuse)
             pair.get_HR_values(0, 0, 0);
             pair.get_HR_values(1, 0, 0);
             pair.get_HR_values(-1, 0, 0);
-            // Different grid ranks see different pairs; some owned entries
-            // have no contributing grid rank in the one-rank fixture.
-            if ((rank + a + b) % 2 == 0) source.insert_pair(pair);
+            // Cover interatomic blocks on one rank and distributed contributions on multiple ranks.
+            if (size == 1 || (rank + a + b) % 2 == 0) source.insert_pair(pair);
             if (!pv.is_invalid_atom_pair(a, b))
             {
                 hamilt::AtomPair<std::complex<double>> target(a, b, &pv);
@@ -101,10 +100,9 @@ TEST(SpinorHrGpu, DistributedPauliOracleAndReuse)
                         std::complex<double> expected;
                         if (r % 2 == c % 2) expected = r % 2 ? -12.0 : 2 * base + 12.0;
                         else if (transverse) expected = {base + 4, (r % 2 ? 1 : -1) * (base + 8)};
-                        if (reverse) expected = std::conj(expected);
                         int rank_weight = 0;
                         for (int source_rank = 0; source_rank < size; ++source_rank)
-                            if ((source_rank + ap.get_atom_i() + ap.get_atom_j()) % 2 == 0)
+                            if (size == 1 || (source_rank + ap.get_atom_i() + ap.get_atom_j()) % 2 == 0)
                                 rank_weight += source_rank + 1;
                         expected *= rank_weight;
                         EXPECT_NEAR(std::abs(matrix->get_value(row, col) - expected), 0.0, 1e-12);

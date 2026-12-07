@@ -1,13 +1,12 @@
 #ifndef ABACUS_SOURCE_HAMILT_MODULE_GINT_GINT_VL_NSPIN4_GPU_H
 #define ABACUS_SOURCE_HAMILT_MODULE_GINT_GINT_VL_NSPIN4_GPU_H
 
-
-#include <memory>
-#include <vector>
-#include "source_hamilt/module_hcontainer/hcontainer.h"
 #include "gint.h"
 #include "gint_info.h"
 #include "source_hamilt/module_gint/kernel/cuda_mem_wrapper.h"
+#include "source_hamilt/module_hcontainer/hcontainer.h"
+#include <memory>
+#include <vector>
 
 namespace ModuleGint
 {
@@ -20,14 +19,13 @@ class Gint_vl_nspin4_gpu : public Gint
         HContainer<std::complex<double>>* hR,
         const bool transverse)
         : vr_eff_(vr_eff), hR_(hR), dr3_(gint_info_->get_mgrid_volume()), transverse_(transverse) {}
-    
+
     void cal_gint();
     const std::complex<double>* cal_gint_device();
 
-    private:
-
+  private:
     void init_hr_gint_();
-    
+
     void transfer_cpu_to_gpu_();
 
     // note that only the upper triangle matrix of hR is calculated
@@ -35,10 +33,10 @@ class Gint_vl_nspin4_gpu : public Gint
     void cal_hr_gint_();
 
     // input
-    std::vector<const double*> vr_eff_;
+    std::vector<const double *> vr_eff_;
 
     // output
-    HContainer<std::complex<double>>* hR_;
+    HContainer<std::complex<double>> *hR_;
 
     // Intermediate variables
     const double dr3_;
@@ -47,7 +45,7 @@ class Gint_vl_nspin4_gpu : public Gint
     const int nspin_ = 4;
 
     std::vector<HContainer<double>> hr_gint_part_;
-    
+
     std::vector<CudaMemWrapper<double>> vr_eff_d_;
     std::vector<CudaMemWrapper<double>> hr_gint_part_d_;
 };

@@ -21,7 +21,7 @@ void DensityMatrix<double, double>::cal_dmr(const int ik_in)
     assert(this->dmr.size()==this->spin_mult && "DMR has not been initialized!");
 
     ModuleBase::timer::start("DensityMatrix", "cal_dmr");
-    const int ld_hk = this->pv->nrow;
+    const int ld_hk = this->pv->para_2d().nrloc();
     for (int is = 1; is <= this->spin_mult; ++is)
     {
         const int ik_begin = this->_nk * (is - 1); // jump this->_nk for spin_down if nspin==2
@@ -54,10 +54,11 @@ void DensityMatrix<double, double>::cal_dmr(const int ik_in)
 #endif
             // k index
             constexpr TK kphase = 1;
-            // transpose DMK col=>row
+            // transpose DMK col=>row.  col_ap is a global block column, so
+            // col_ap * ld_hk exceeds INT_MAX for large LCAO bases.
             const TK* DMK_mat_ptr
                 = this->dmk[0 + ik_begin].data()
-                  + col_ap * this->pv->nrow + row_ap;
+                  + dmk_index(col_ap, row_ap, ld_hk);
             // set DMR element
             TR* target_DMR_ptr = target_mat->get_pointer();
             for (int mu = 0; mu < row_size; ++mu)

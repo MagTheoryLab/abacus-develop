@@ -2,7 +2,6 @@
 #include "source_pw/module_pwdft/dftu_base.h"
 #include "source_lcao/module_dftu/dftu_nao_occ.h"
 #include "source_lcao/module_dftu/dftu_nao_energy.h"
-#include "source_pw/module_pwdft/dftu_base_io.h" // mohan add 2025-11-08
 #include "source_io/module_parameter/parameter.h"
 #include "source_lcao/hamilt_lcao.h"
 
@@ -21,7 +20,7 @@ void init_dftu_lcao(int dft_plus_u,
         return;
     }
 
-    auto* dftu_ptr = static_cast<Plus_U_Base*>(dftu);
+    Plus_U_Base* dftu_ptr = static_cast<Plus_U_Base*>(dftu);
 
     /// Calculate U and J if Yukawa potential is used
     if (dftu_ptr->use_yukawa())
@@ -47,21 +46,16 @@ void finish_dftu_lcao(const bool conv_esolver,
                        const K_Vectors& kv,
                        const double mixing_beta,
                        void* hamilt_lcao,
-                       const std::string& global_out_dir,
                        int nspin,
-                       int npol,
-                       const bool gamma_only_local,
-                       int istep,
-                       int iter,
-                       const DFTU_BASE::OccmatOutputCfg& occmat_cfg)
+                       const bool gamma_only_local)
 {
     if (!dft_plus_u)
     {
         return;
     }
 
-    auto* dftu_ptr = static_cast<Plus_U_Base*>(dftu);
-    auto* hamilt_lcao_ptr = static_cast<hamilt::HamiltLCAO<TK, double>*>(hamilt_lcao);
+    Plus_U_Base* dftu_ptr = static_cast<Plus_U_Base*>(dftu);
+    hamilt::HamiltLCAO<TK, double>* hamilt_lcao_ptr = static_cast<hamilt::HamiltLCAO<TK, double>*>(hamilt_lcao);
 
     /// old DFT+U method calculates energy correction in esolver,
     /// new DFT+U method calculates energy in Hamiltonian
@@ -82,10 +76,6 @@ void finish_dftu_lcao(const bool conv_esolver,
             DFTU_LCAO::cal_energy_correction(*dftu_ptr, ucell, PARAM.inp.nspin);
         }
     }
-    const auto soc_layout = DFTU_BASE::lcao_soc_layout(dft_plus_u);
-    DFTU_BASE::output(*dftu_ptr, ucell, global_out_dir, nspin, npol,
-                      istep, iter, occmat_cfg, soc_layout);
-    
     /// use the converged occupation matrix for next MD/Relax SCF calculation
     if (conv_esolver)
     {
@@ -102,13 +92,8 @@ template void finish_dftu_lcao<double>(const bool conv_esolver,
                                         const K_Vectors& kv,
                                         const double mixing_beta,
                                         void* hamilt_lcao,
-                                        const std::string& global_out_dir,
                                         int nspin,
-                                        int npol,
-                                        const bool gamma_only_local,
-                                        int istep,
-                                        int iter,
-                                        const DFTU_BASE::OccmatOutputCfg& occmat_cfg);
+                                        const bool gamma_only_local);
 
 template void finish_dftu_lcao<std::complex<double>>(const bool conv_esolver,
                                                       int dft_plus_u,
@@ -118,12 +103,7 @@ template void finish_dftu_lcao<std::complex<double>>(const bool conv_esolver,
                                                       const K_Vectors& kv,
                                                       const double mixing_beta,
                                                       void* hamilt_lcao,
-                                                      const std::string& global_out_dir,
                                                       int nspin,
-                                                      int npol,
-                                                      const bool gamma_only_local,
-                                                      int istep,
-                                                      int iter,
-                                                      const DFTU_BASE::OccmatOutputCfg& occmat_cfg);
+                                                      const bool gamma_only_local);
 
 } // namespace ModuleESolver

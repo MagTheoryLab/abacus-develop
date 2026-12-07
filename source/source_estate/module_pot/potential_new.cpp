@@ -1,5 +1,7 @@
 #include "potential_new.h"
 #include "pot_pcc.h"
+#include "pot_sccs.h"
+#include "sol_grid_field.h"
 
 #include "pot_ml_exx.h"
 #include "source_base/global_function.h"
@@ -25,8 +27,8 @@ Potential::Potential(const ModulePW::PW_Basis* rho_basis_in,
                      surchem* solvent_in,
                      double* etxc_in,
                      double* vtxc_in,
-                     VSep* vsep_cell_in)
-    : ucell_(ucell_in), vloc_(vloc_in), structure_factors_(structure_factors_in), solvent_(solvent_in), vsep_cell(vsep_cell_in),
+                     const std::vector<double>* vsep_r_in)
+    : ucell_(ucell_in), vloc_(vloc_in), structure_factors_(structure_factors_in), solvent_(solvent_in), vsep_r_(vsep_r_in),
       etxc_(etxc_in), vtxc_(vtxc_in)
 {
     this->rho_basis_ = rho_basis_in;
@@ -43,7 +45,7 @@ Potential::~Potential()
 {
     if (this->components.size() > 0)
     {
-        for (auto comp: this->components)
+        for (elecstate::PotBase* comp: this->components)
         {
             delete comp;
         }
@@ -65,11 +67,19 @@ Potential::~Potential()
 
 void Potential::pot_register(const std::vector<std::string>& components_list)
 {
+    this->pot_register(components_list, PARAM.inp);
+}
+
+void Potential::pot_register(const std::vector<std::string>& components_list, const Input_para& input)
+{
     ModuleBase::TITLE("Potential", "pot_register");
+    // The SCCS activation and warm start of an earlier ionic step, taken
+    // before the old components are deleted.
+    const SccsResume resume = this->get_resume();
     // delete old components first.
     if (this->components.size() > 0)
     {
-        for (auto comp: this->components)
+        for (elecstate::PotBase* comp: this->components)
         {
             delete comp;
         }
@@ -80,9 +90,9 @@ void Potential::pot_register(const std::vector<std::string>& components_list)
     //---------------------------
     // mapping for register
     //---------------------------
-    for (auto comp: components_list)
+    for (std::string comp: components_list)
     {
-        PotBase* tmp = this->get_pot_type(comp);
+        PotBase* tmp = this->get_pot_type(comp, input, resume);
         this->components.push_back(tmp);
     }
 
@@ -128,17 +138,18 @@ void Potential::allocate()
         this->vofk_smooth.create(nspin, nrxx_smooth);
         ModuleBase::Memory::record("Pot::vofk_smooth", sizeof(double) * nspin * nrxx_smooth);
     }
+    const int vofk_size = this->vofk_smooth.nr * this->vofk_smooth.nc;
     if (use_gpu_)
     {
         if (PARAM.globalv.has_float_data)
         {
             resmem_sd_op()(s_veff_smooth, nspin * nrxx_smooth);
-            resmem_sd_op()(s_vofk_smooth, nspin * nrxx_smooth);
+            resmem_sd_op()(s_vofk_smooth, vofk_size);
         }
         if (PARAM.globalv.has_double_data)
         {
             resmem_dd_op()(d_veff_smooth, nspin * nrxx_smooth);
-            resmem_dd_op()(d_vofk_smooth, nspin * nrxx_smooth);
+            resmem_dd_op()(d_vofk_smooth, vofk_size);
         }
     }
     else
@@ -146,7 +157,7 @@ void Potential::allocate()
         if (PARAM.globalv.has_float_data)
         {
             resmem_sh_op()(s_veff_smooth, nspin * nrxx_smooth, "POT::sveff_smooth");
-            resmem_sh_op()(s_vofk_smooth, nspin * nrxx_smooth, "POT::svofk_smooth");
+            resmem_sh_op()(s_vofk_smooth, vofk_size, "POT::svofk_smooth");
         }
         if (PARAM.globalv.has_double_data)
         {
@@ -493,6 +504,71 @@ void Potential::add_pcc_force(const UnitCell& cell, ModuleBase::matrix& force) c
     if (pcc != nullptr)
     {
         pcc->add_force(cell, force);
+    }
+}
+
+void Potential::sum_sol_force(const UnitCell& cell, ModuleBase::matrix& force) const
+{
+    for (const PotBase* component : this->components)
+    {
+        component->add_sol_force(cell, force);
+    }
+}
+
+void Potential::sum_sol_energy(double& electrostatic, double& non_electrostatic) const
+{
+    electrostatic = 0.0;
+    non_electrostatic = 0.0;
+    for (const PotBase* component : this->components)
+    {
+        double el = 0.0;
+        double nonel = 0.0;
+        component->sol_energy(el, nonel);
+        electrostatic += el;
+        non_electrostatic += nonel;
+    }
+}
+
+const std::vector<double>* Potential::find_sol_pot() const
+{
+    for (const PotBase* component : this->components)
+    {
+        const std::vector<double>* value = component->sol_elec_pot();
+        if (value != nullptr) { return value; }
+    }
+    return nullptr;
+}
+
+std::vector<SolventGridField> Potential::sol_out_fields() const
+{
+    std::vector<SolventGridField> fields;
+    for (const PotBase* component : this->components)
+    {
+        component->add_sol_fields(fields);
+    }
+    return fields;
+}
+
+void Potential::td_field_energy(const Charge &charge, double *electronic, double *ionic) const
+{
+    *electronic = 0.0;
+    *ionic = 0.0;
+    for (const PotBase *component : components)
+    {
+        double component_elec = 0.0;
+        double component_ion = 0.0;
+        component->field_energy(charge, &component_elec, &component_ion);
+        *electronic += component_elec;
+        *ionic += component_ion;
+    }
+}
+
+void Potential::td_field_force(const UnitCell &cell, ModuleBase::matrix *force) const
+{
+    force->zero_out();
+    for (const PotBase *component : components)
+    {
+        component->add_field_force(cell, force);
     }
 }
 

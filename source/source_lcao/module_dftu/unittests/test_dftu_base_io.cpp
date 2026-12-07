@@ -101,11 +101,8 @@ TEST(DFTUBaseIoTest, LcaoSocReadableRoundTrip)
     for (int method = 1; method <= 2; ++method)
     {
         SocIoTestDftu dftu;
+        dftu.occmat().init(cell, dftu.get_l_channel_vec(), 4, 2);
         auto& data = dftu.occmat().data();
-        data.resize(1);
-        data[0].resize(2);
-        data[0][1].resize(1);
-        data[0][1][0].create(6, 6);
         std::vector<double> expected(36);
         for (int is = 0; is < 4; ++is)
         {
@@ -144,8 +141,7 @@ TEST(DFTUBaseIoTest, LcaoSocReadableRoundTrip)
         std::copy(data[0][1][0].c, data[0][1][0].c + 36, expected.begin());
         const auto layout = DFTU_BASE::lcao_soc_layout(method);
         std::ostringstream text;
-        DFTU_BASE::write_occup_m(dftu, cell, text, true, 4, 2,
-                                 DFTU_BASE::OCMAT_FMT_READABLE, layout);
+        DFTU_BASE::write_occup_m(dftu, cell, text, layout);
         if (method == 1)
         {
             EXPECT_NE(text.str().find("mag 0.63600000 0.95400000 1.27200000"), std::string::npos);
@@ -167,6 +163,14 @@ TEST(DFTUBaseIoTest, LcaoSocReadableRoundTrip)
     }
     delete[] cell.atoms;
     cell.atoms = nullptr;
+}
+
+TEST(DFTUBaseIoTest, OccMatDirFollowsOutAppFlag)
+{
+    const std::string out_dir = "OUT.ABACUS/";
+    EXPECT_EQ(DFTU_BASE::occ_mat_output_dir(out_dir, 0), out_dir);
+    EXPECT_EQ(DFTU_BASE::occ_mat_output_dir(out_dir, 1), out_dir);
+    EXPECT_EQ(DFTU_BASE::occ_mat_output_dir(out_dir, 2), "OUT.ABACUS/OCC/");
 }
 
 int main(int argc, char** argv)

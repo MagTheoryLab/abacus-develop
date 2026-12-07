@@ -29,7 +29,8 @@ template <>
 void spinconstrain::SpinConstrain<double>::cal_mw_from_lambda(int i_step,
         const ModuleBase::Vector3<double>* delta_lambda,
         hsolver::HSolverLCAO<double>* lcao_solver,
-        hsolver::LcaoRitzReference* reference)
+        hsolver::LcaoRitzReference* reference,
+std::ostream& ofs_running)
 {
 }
 

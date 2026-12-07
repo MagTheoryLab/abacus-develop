@@ -91,7 +91,7 @@ void dm_from_psi_gpu_single_rank(const Parallel_Orbitals* para_v,
         int ib_global = 0;
         for (int ib_local = 0; ib_local < nbands_local; ++ib_local)
         {
-            while (ib_local != para_v->global2local_col(ib_global))
+            while (ib_local != para_v->para_2d().icloc(ib_global))
             {
                 ++ib_global;
                 if (ib_global >= wg.nc)

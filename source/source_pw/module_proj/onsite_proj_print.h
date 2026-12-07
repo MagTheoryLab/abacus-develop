@@ -2,16 +2,18 @@
 #define MODULEHAMILTPW_ONSITE_PROJ_PRINT_H
 
 #include "source_cell/unitcell.h"
-#include <vector>
-#include <string>
 #include <complex>
+#include <string>
+#include <vector>
 
-namespace projectors {
-namespace print {
+namespace projectors
+{
+namespace print
+{
 
 /**
  * @brief Print orbital charge analysis
- * 
+ *
  * @param ucell Unit cell pointer
  * @param occs Occupation numbers
  * @param iat_nh Number of projectors per atom
@@ -25,21 +27,21 @@ std::vector<std::vector<double>> print_orb_chg(
 
 /**
  * @brief Print magnetism table
- * 
+ *
  * @param atom_labels Atom labels
  * @param mag_x Magnetic moment in x direction
  * @param mag_y Magnetic moment in y direction
  * @param mag_z Magnetic moment in z direction
  */
 void print_mag_table(
-    const std::vector<std::string>& atom_labels,
-    const std::vector<double>& mag_x,
-    const std::vector<double>& mag_y,
-    const std::vector<double>& mag_z);
+    const std::vector<std::string> &atom_labels,
+    const std::vector<double> &mag_x,
+    const std::vector<double> &mag_y,
+    const std::vector<double> &mag_z);
 
 /**
  * @brief Print projector initialization status
- * 
+ *
  * @param it Atom type index
  * @param nproj_it Number of projectors for this type
  */

@@ -2,6 +2,8 @@
 #include "source_lcao/lcao_domain.h"
 #include "source_io/module_parameter/parameter.h"
 
+#include <cstddef>
+
 namespace LCAO_domain
 {
 
@@ -263,8 +265,8 @@ static void build_psi_beta(
             for (int iw1 = 0; iw1 < nw1_tot; ++iw1)
             {
                 const int iw1_all = start1 + iw1;
-                const int iw1_local = pv.global2local_row(iw1_all);
-                const int iw2_local = pv.global2local_col(iw1_all);
+                const int iw1_local = pv.para_2d().irloc(iw1_all);
+                const int iw2_local = pv.para_2d().icloc(iw1_all);
                 if (iw1_local < 0 && iw2_local < 0)
                 {
                     continue;
@@ -321,7 +323,7 @@ static void build_psi_beta(
 static int accum_nlm_block(
     const NL_env& env,
     const NL_pair& pair,
-    const int nnr,
+    const std::size_t nnr,
     std::vector<std::map<key_tuple, std::unordered_map<int, std::vector<double>>>>& nlm_tot,
     std::vector<std::map<key_tuple, std::unordered_map<int, std::vector<std::vector<double>>>>>& nlm_tot1,
     double* NLloc,
@@ -337,7 +339,7 @@ static int accum_nlm_block(
     {
         const int j0 = j / npol; // added by zhengdy-soc
         const int iw1_all = pair.start1 + j;
-        const int mu = pv.global2local_row(iw1_all);
+        const int mu = pv.para_2d().irloc(iw1_all);
         if (mu < 0)
         {
             continue;
@@ -349,7 +351,7 @@ static int accum_nlm_block(
         {
             const int k0 = k / npol;
             const int iw2_all = pair.start2 + k;
-            const int nu = pv.global2local_col(iw2_all);
+            const int nu = pv.para_2d().icloc(iw2_all);
             if (nu < 0)
             {
                 continue;
@@ -444,7 +446,7 @@ void build_Nonlocal_mu_new(const Parallel_Orbitals& pv,
     // calculate sum_(L0,M0) beta<psi_i|beta><beta|psi_j>
     // and accumulate the value to Hloc_fixedR(i,j)
     //=======================================================
-    int total_nnr = 0;
+    std::size_t total_nnr = 0;
 #ifdef _OPENMP
 #pragma omp parallel reduction(+ : total_nnr)
     {
@@ -475,7 +477,7 @@ void build_Nonlocal_mu_new(const Parallel_Orbitals& pv,
                 GridD->Find_atom(ucell, atom1->tau[I1], T1, I1, &adjs);
                 const int start1 = ucell.itiaiw2iwt(T1, I1, 0);
                 // Record_adj.for_2d() may not called in some case
-                int nnr = 0;
+                std::size_t nnr = 0;
                 if (!pv.nlocstart.empty())
                 {
                     nnr = pv.nlocstart[iat1];
@@ -579,7 +581,7 @@ void build_Nonlocal_mu_new(const Parallel_Orbitals& pv,
                         {
                             const int j0 = j / npol; // added by zhengdy-soc
                             const int iw1_all = start1 + j;
-                            const int mu = pv.global2local_row(iw1_all);
+                            const int mu = pv.para_2d().irloc(iw1_all);
                             if (mu < 0)
                             {
                                 continue;
@@ -591,7 +593,7 @@ void build_Nonlocal_mu_new(const Parallel_Orbitals& pv,
                             {
                                 const int k0 = k / npol;
                                 const int iw2_all = start2 + k;
-                                const int nu = pv.global2local_col(iw2_all);
+                                const int nu = pv.para_2d().icloc(iw2_all);
                                 if (nu < 0)
                                 {
                                     continue;

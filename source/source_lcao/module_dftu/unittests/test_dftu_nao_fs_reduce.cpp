@@ -35,12 +35,13 @@ void reduce_all<double>(double* data, int n)
  *
  *   reduce_force_impl(force, nspin)
  *     - MPI Allreduce over ranks (stubbed no-op here)
- *     - combine the two projector derivatives, with Pauli normalization for 4
+ *     - multiply by 2 for nspin != 4 (product-rule factor cancels Pauli 1/2 for nspin=4)
  *
  *   reduce_stress_impl(ucell, stress_tmp, stress, nspin)
  *     - MPI Allreduce over ranks (stubbed no-op here)
- *     - scale by lat0/omega and inflate the 6-component Voigt form
- *       (xx, xy, xz, yy, yz, zz) into the full 3x3 symmetric tensor
+ *     - scale by lat0/omega (with extra 0.5 for nspin=4 Pauli-basis contraction)
+ *       and inflate the 6-component Voigt form (xx, xy, xz, yy, yz, zz) into
+ *       the full 3x3 symmetric tensor
  ***********************************************************************/
 
 namespace DFTU_LCAO
@@ -107,7 +108,7 @@ TEST_F(DftuFsReduceTest, ReduceForceNspin4Unchanged)
     EXPECT_DOUBLE_EQ(force(0, 2), 2.0);
 }
 
-// Stress: Voigt (xx, xy, xz, yy, yz, zz) -> 3x3 tensor, scaled by lat0/omega.
+// Stress: Voigt (xx, xy, xz, yy, yz, zz) -> 3x3 tensor, scaled by lat0/omega (nspin=1).
 TEST_F(DftuFsReduceTest, ReduceStressVoigtToTensor)
 {
     std::vector<double> stress_tmp = {1.0, 2.0, 3.0, 4.0, 5.0, 6.0};
@@ -127,13 +128,53 @@ TEST_F(DftuFsReduceTest, ReduceStressVoigtToTensor)
     EXPECT_DOUBLE_EQ(stress(2, 2), 6.0 * w);
 }
 
+// Stress: nspin = 2 uses the same lat0/omega scaling as nspin = 1.
+TEST_F(DftuFsReduceTest, ReduceStressNspin2Unscaled)
+{
+    std::vector<double> stress_tmp = {1.0, -2.0, 3.0, 4.0, -5.0, 6.0};
+    ModuleBase::matrix stress(3, 3);
+
+    reduce_stress_impl(&ucell, stress_tmp, stress, 2);
+
+    const double w = ucell.lat0 / ucell.omega; // 0.2
+    EXPECT_DOUBLE_EQ(stress(0, 0), 1.0 * w);
+    EXPECT_DOUBLE_EQ(stress(0, 1), -2.0 * w);
+    EXPECT_DOUBLE_EQ(stress(0, 2), 3.0 * w);
+    EXPECT_DOUBLE_EQ(stress(1, 0), -2.0 * w);
+    EXPECT_DOUBLE_EQ(stress(1, 1), 4.0 * w);
+    EXPECT_DOUBLE_EQ(stress(1, 2), -5.0 * w);
+    EXPECT_DOUBLE_EQ(stress(2, 0), 3.0 * w);
+    EXPECT_DOUBLE_EQ(stress(2, 1), -5.0 * w);
+    EXPECT_DOUBLE_EQ(stress(2, 2), 6.0 * w);
+}
+
+// Stress: nspin = 4 applies the 0.5 Pauli-basis trace factor.
+TEST_F(DftuFsReduceTest, ReduceStressNspin4Halved)
+{
+    std::vector<double> stress_tmp = {1.0, 2.0, 3.0, 4.0, 5.0, 6.0};
+    ModuleBase::matrix stress(3, 3);
+
+    reduce_stress_impl(&ucell, stress_tmp, stress, 4);
+
+    const double w = 0.5 * ucell.lat0 / ucell.omega; // 0.1
+    EXPECT_DOUBLE_EQ(stress(0, 0), 1.0 * w);
+    EXPECT_DOUBLE_EQ(stress(0, 1), 2.0 * w);
+    EXPECT_DOUBLE_EQ(stress(0, 2), 3.0 * w);
+    EXPECT_DOUBLE_EQ(stress(1, 0), 2.0 * w);
+    EXPECT_DOUBLE_EQ(stress(1, 1), 4.0 * w);
+    EXPECT_DOUBLE_EQ(stress(1, 2), 5.0 * w);
+    EXPECT_DOUBLE_EQ(stress(2, 0), 3.0 * w);
+    EXPECT_DOUBLE_EQ(stress(2, 1), 5.0 * w);
+    EXPECT_DOUBLE_EQ(stress(2, 2), 6.0 * w);
+}
+
 // Stress: result must be symmetric regardless of input values.
 TEST_F(DftuFsReduceTest, ReduceStressSymmetric)
 {
     std::vector<double> stress_tmp = {-1.0, 0.5, 2.5, -3.0, 1.5, 0.0};
     ModuleBase::matrix stress(3, 3);
 
-    reduce_stress_impl(&ucell, stress_tmp, stress, 1);
+    reduce_stress_impl(&ucell, stress_tmp, stress, 4);
 
     for (int i = 0; i < 3; i++)
     {

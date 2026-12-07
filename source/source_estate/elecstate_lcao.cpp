@@ -4,11 +4,9 @@
 #include "source_estate/module_dm/dm_from_psi.h"
 #include "source_estate/module_dm/dm_from_psi_gpu.h"
 #include "source_hamilt/module_xc/xc_functional.h"
-#include "source_lcao/module_deltaspin/spin_constrain.h"
 #include "source_io/module_parameter/parameter.h"
 
 #include "source_hamilt/module_gint/gint_interface.h"
-#include "source_lcao/rho_tau_lcao.h"
 
 #include <vector>
 
@@ -81,21 +79,6 @@ bool ElecStateLCAO<std::complex<double>>::cal_dmr_from_k_owner(
 
 
 template <>
-double ElecStateLCAO<double>::get_spin_constrain_energy()
-{
-    spinconstrain::SpinConstrain<double>& sc = spinconstrain::SpinConstrain<double>::getScInstance();
-    return sc.cal_escon();
-}
-
-template <>
-double ElecStateLCAO<std::complex<double>>::get_spin_constrain_energy()
-{
-    spinconstrain::SpinConstrain<std::complex<double>>& sc
-        = spinconstrain::SpinConstrain<std::complex<double>>::getScInstance();
-    return sc.cal_escon();
-}
-
-template <>
 void ElecStateLCAO<double>::dm2rho(std::vector<double*> pexsi_DM, 
 		std::vector<double*> edm_pexsi,
 		module_dm::DensityMatrix<double, double>* dm,
@@ -159,20 +142,6 @@ void ElecStateLCAO<std::complex<double>>::dm2rho(std::vector<std::complex<double
     ModuleBase::WARNING_QUIT("ElecStateLCAO", "pexsi is not completed for multi-k case");
 }
 
-
-template <typename TK>
-void ElecStateLCAO<TK>::dmToRho(std::vector<hamilt::HContainer<double>*>& dmr,
-                                int nspin,
-                                Charge* chr,
-                                const double omega,
-                                bool skip_charge)
-{
-    const double density_scale = LCAO_domain::dm2rho(dmr, nspin, chr, PARAM.inp.nelec, omega, skip_charge);
-    if (!skip_charge)
-    {
-        this->pot->set_lcao_density_scale(density_scale);
-    }
-}
 
 template class ElecStateLCAO<double>;               // Gamma_only case
 template class ElecStateLCAO<std::complex<double>>; // multi-k case

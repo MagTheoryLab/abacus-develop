@@ -17,7 +17,7 @@ copy_toolchain() {
   while IFS= read -r -d '' entry; do
     name="${entry##*/}"
     case "$name" in
-      build|install) continue ;;
+      build | install) continue ;;
     esac
     cp -a "$entry" "${tmpdir}/toolchain/"
   done < <(find "${TOOLCHAIN_DIR}" -mindepth 1 -maxdepth 1 -print0)
@@ -26,7 +26,7 @@ copy_toolchain() {
 run_installer_in_copy() {
   local tmpdir="$1"
   shift
-  (cd "${tmpdir}/toolchain" && ./install_abacus_toolchain_new.sh "$@") >"${tmpdir}/output.log" 2>&1
+  (cd "${tmpdir}/toolchain" && ./install_abacus_toolchain_new.sh "$@") > "${tmpdir}/output.log" 2>&1
 }
 
 assert_invalid_input_fails() {

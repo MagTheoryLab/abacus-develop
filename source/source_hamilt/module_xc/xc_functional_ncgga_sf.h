@@ -27,10 +27,11 @@ std::tuple<double, double, ModuleBase::matrix> v_xc_ncgga_sf_builtin(
 // Gradient-metric stress of the exact gga_grad=2 mapped-density LCA graph. The
 // returned lower triangle is the unnormalised real-grid sum; Stress_Func
 // applies the existing pool reduction and 1/nxyz normalisation.
-void gradcorr_ncgga_lca_builtin(const Charge* const chr,
-                                ModulePW::PW_Basis* rhopw,
-                                const double tpiba,
-                                std::vector<double>& stress_gga);
+void gradcorr_ncgga_lca_builtin(
+    const Charge *const chr,
+    ModulePW::PW_Basis *rhopw,
+    const double tpiba,
+    std::vector<double> &stress_gga);
 
 // Continuous B2 stress used by the gga_grad=3 stress dispatch.
 void gradcorr_ncgga_sf_builtin(const Charge* const chr, ModulePW::PW_Basis* rhopw,

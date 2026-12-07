@@ -20,9 +20,7 @@ double NcggaRadialPoint::jacobian(const int row, const int column) const
     return NcggaRadialMath::radial_jacobian(data, row, column);
 }
 
-NcggaRadialPoint make_ncgga_radial_point(
-    const std::array<double, 3>& magnetization,
-    const double eta)
+NcggaRadialPoint make_ncgga_radial_point(const std::array<double, 3> &magnetization, const double eta)
 {
     if (!(eta > 0.0))
     {
@@ -68,9 +66,7 @@ double NcggaSpinMapPoint::jacobian(const int spin, const int channel) const
     return NcggaRadialMath::spin_map_jacobian(data, spin, channel);
 }
 
-NcggaSpinMapPoint make_ncgga_spin_map_point(
-    const double total_density,
-    const NcggaRadialPoint& radial)
+NcggaSpinMapPoint make_ncgga_spin_map_point(const double total_density, const NcggaRadialPoint &radial)
 {
     NcggaRadialMath::RadialData radial_data;
     radial_data.value = radial.value;

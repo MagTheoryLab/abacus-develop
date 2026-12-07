@@ -1,6 +1,6 @@
 #include "k_owner_matrix_gpu.h"
 #include "source_base/module_device/device_check.h"
-#include "source_base/parallel_2d.h"
+#include "source_base/parallel_blkcyc.h"
 #include "source_base/parallel_common.h"
 #include "source_base/parallel_device.h"
 #include "source_base/timer.h"
@@ -84,16 +84,16 @@ struct KOwnerMatrixGpu::Impl
     std::unique_ptr<Buffer<double2>> owner_s;
 };
 
-KOwnerMatrixGpu::KOwnerMatrixGpu(const Parallel_2D& layout, int world_rank, bool receives_matrices) : impl_(new Impl)
+KOwnerMatrixGpu::KOwnerMatrixGpu(const Parallel_Blkcyclic& layout, int world_rank, bool receives_matrices) : impl_(new Impl)
 {
     ModuleBase::timer::start("HSolverLCAO", "owner_gpu_layout");
     auto& p = *impl_;
     p.rank = world_rank;
-    p.local_size = mpi_size(layout.get_local_size());
-    const int n = layout.get_global_row_size();
+    p.local_size = mpi_size(layout.size());
+    const int n = layout.nrglb();
     const int dense = mpi_size(static_cast<size_t>(n) * n);
     const int ranks = Parallel_Common::communicator_size(MPI_COMM_WORLD);
-    const int dims[2] = {layout.get_row_size(), layout.get_col_size()};
+    const int dims[2] = {layout.nrloc(), layout.ncloc()};
     std::vector<int> all_dims(2 * ranks);
     Parallel_Common::allgather_int(dims, 2, all_dims.data(), MPI_COMM_WORLD);
     std::vector<int> sizes(ranks);
@@ -106,8 +106,8 @@ KOwnerMatrixGpu::KOwnerMatrixGpu(const Parallel_2D& layout, int world_rank, bool
         total += sizes[r];
     }
     std::vector<int> local;
-    for (int i = 0; i < dims[0]; ++i) local.push_back(layout.local2global_row(i));
-    for (int i = 0; i < dims[1]; ++i) local.push_back(layout.local2global_col(i));
+    for (int i = 0; i < dims[0]; ++i) local.push_back(layout.irglb(i));
+    for (int i = 0; i < dims[1]; ++i) local.push_back(layout.icglb(i));
     std::vector<int> indices(total);
     Parallel_Common::allgatherv_int(local.data(), mpi_size(local.size()), indices.data(),
                                   sizes.data(), displs.data(), MPI_COMM_WORLD);

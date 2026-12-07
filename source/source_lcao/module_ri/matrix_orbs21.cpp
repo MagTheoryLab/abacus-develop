@@ -116,10 +116,19 @@ void Matrix_Orbs21::init_radial(const std::vector<std::vector<std::vector<Numeri
 }
 */
 
-void Matrix_Orbs21::init_radial_table()
+void Matrix_Orbs21::init_radial_table() { this->init_radial_table(false); }
+
+void Matrix_Orbs21::init_radial_table(const bool use_gpu)
+{
+    const Parallel_Common::SharedMemoryContext private_storage;
+    this->init_radial_table(use_gpu, private_storage);
+}
+
+void Matrix_Orbs21::init_radial_table(const bool use_gpu, const Parallel_Common::SharedMemoryContext& sharing)
 {
     ModuleBase::TITLE("Matrix_Orbs21", "init_radial_table");
     ModuleBase::timer::start("Matrix_Orbs21", "init_radial_table");
+    std::vector<Center2_Orb::Orb21 *> orbitals;
     for (auto& coA: center2_orb21_s)
     {
         for (auto& coB: coA.second)
@@ -128,15 +137,15 @@ void Matrix_Orbs21::init_radial_table()
             {
                 for (auto& coD: coC.second)
                 {
-                    for (auto& coE: coD.second)
+                    for (std::pair<const int, std::map<std::size_t, std::map<int, std::map<std::size_t, Center2_Orb::Orb21>>>>& coE: coD.second)
                     {
-                        for (auto& coF: coE.second)
+                        for (std::pair<const std::size_t, std::map<int, std::map<std::size_t, Center2_Orb::Orb21>>>& coF: coE.second)
                         {
-                            for (auto& coG: coF.second)
+                            for (std::pair<const int, std::map<std::size_t, Center2_Orb::Orb21>>& coG: coF.second)
                             {
-                                for (auto& coH: coG.second)
+                                for (std::pair<const std::size_t, Center2_Orb::Orb21>& coH: coG.second)
                                 {
-                                    coH.second.init_radial_table();
+                                    orbitals.push_back(&coH.second);
                                 }
                             }
                         }
@@ -145,6 +154,7 @@ void Matrix_Orbs21::init_radial_table()
             }
         }
     }
+    Center2_Orb::Orb21::init_radial_table(orbitals, use_gpu, sharing);
     ModuleBase::timer::end("Matrix_Orbs21", "init_radial_table");
 }
 
@@ -153,8 +163,8 @@ void Matrix_Orbs21::init_radial_table(const std::map<size_t, std::map<size_t, st
     ModuleBase::TITLE("Matrix_Orbs21", "init_radial_table_Rs");
     ModuleBase::timer::start("Matrix_Orbs21", "init_radial_table");
     const double lat0 = *this->lat0;
-    for (const auto& RsA: Rs) {
-        for (const auto& RsB: RsA.second)
+    for (const std::pair<const std::size_t, std::map<std::size_t, std::set<double>>>& RsA: Rs) {
+        for (const std::pair<const std::size_t, std::set<double>>& RsB: RsA.second)
         {
             if (auto* const center2_orb21_sAB = static_cast<std::map<
                     int,
@@ -173,25 +183,27 @@ void Matrix_Orbs21::init_radial_table(const std::map<size_t, std::map<size_t, st
                         radials.insert(iq + i);
                     }
                 }
+                std::vector<Center2_Orb::Orb21 *> orbitals;
                 for (auto& coC: *center2_orb21_sAB)
                 {
                     for (auto& coD: coC.second)
                     {
-                        for (auto& coE: coD.second)
+                        for (std::pair<const int, std::map<std::size_t, std::map<int, std::map<std::size_t, Center2_Orb::Orb21>>>>& coE: coD.second)
                         {
-                            for (auto& coF: coE.second)
+                            for (std::pair<const std::size_t, std::map<int, std::map<std::size_t, Center2_Orb::Orb21>>>& coF: coE.second)
                             {
-                                for (auto& coG: coF.second)
+                                for (std::pair<const int, std::map<std::size_t, Center2_Orb::Orb21>>& coG: coF.second)
                                 {
-                                    for (auto& coH: coG.second)
+                                    for (std::pair<const std::size_t, Center2_Orb::Orb21>& coH: coG.second)
                                     {
-                                        coH.second.init_radial_table(radials);
+                                        orbitals.push_back(&coH.second);
                                     }
                                 }
                             }
                         }
                     }
                 }
+                Center2_Orb::Orb21::init_radial_table(orbitals, radials);
             }
         }
     }

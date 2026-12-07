@@ -4,27 +4,27 @@
 #include "source_lcao/module_deltaspin/spin_constrain.h"
 #include "source_pw/module_proj/onsite_proj.h"
 #include "source_pw/module_pwdft/vnl_pw.h"
-#include "source_pw/module_pwdft/dftu_base.h" // mohan add 2025-11-06
 #include "source_pw/module_pwdft/vsep_pw.h"
 
 template <typename T, typename Device>
-void pw::setup_pot(const int istep,
-        UnitCell& ucell, // unitcell
-        const K_Vectors &kv, // kpoints
-        Structure_Factor &sf, // structure factors
-        elecstate::ElecState *pelec, // pointer of electrons
-        const Parallel_Grid &para_grid, // parallel of FFT grids
-        const Charge &chr, // charge density
-        pseudopot_cell_vl &locpp, // local pseudopotentials
-        pseudopot_cell_vnl &ppcell, // non-local pseudopotentials
-        Plus_U_Base &dftu, // mohan add 2025-11-06
-        VSep* vsep_cell, // U-1/2 method
-        psi::Psi<T, Device>* kspw_psi, // electronic wave functions
-        hamilt::HamiltBase* p_hamilt, // hamiltonian
-        ModulePW::PW_Basis_K *pw_wfc,  // pw for wfc
-        const ModulePW::PW_Basis *pw_rhod, // pw for rhod
-        const std::string& out_dir,
-        const Input_para& inp) // input parameters
+void pw::setup_pot(
+    const int istep,
+    UnitCell &ucell,                                    // unitcell
+    const K_Vectors &kv,                                // kpoints
+    Structure_Factor &sf,                               // structure factors
+    elecstate::ElecState *pelec,                        // pointer of electrons
+    const Parallel_Grid &para_grid,                     // parallel of FFT grids
+    const Charge &chr,                                  // charge density
+    pseudopot_cell_vl &locpp,                           // local pseudopotentials
+    pseudopot_cell_vnl &ppcell,                         // non-local pseudopotentials
+    VSep *vsep_cell,                                    // U-1/2 method
+    psi::Psi<T, Device> *kspw_psi,                      // electronic wave functions
+    psi::Psi<std::complex<double>, Device> *onsite_psi, // persistent double-precision mirror
+    hamilt::HamiltBase *p_hamilt,                       // hamiltonian
+    ModulePW::PW_Basis_K *pw_wfc,                       // pw for wfc
+    const ModulePW::PW_Basis *pw_rhod,                  // pw for rhod
+    const std::string &out_dir,
+    const Input_para &inp) // input parameters
 {
     ModuleBase::TITLE("pw", "setup_pot");
 
@@ -40,8 +40,7 @@ void pw::setup_pot(const int istep,
     //----------------------------------------------------------
     //! 1) Renew local pseudopotential
     //----------------------------------------------------------
-    elecstate::init_scf(ucell, para_grid, sf.strucFac,
-            locpp.numeric, istep, out_dir, inp, pelec);
+    elecstate::init_scf(ucell, para_grid, sf.strucFac, locpp.numeric, istep, out_dir, inp, pelec);
 
     //----------------------------------------------------------
     //! 2) Symmetrize the charge density (rho)
@@ -69,20 +68,15 @@ void pw::setup_pot(const int istep,
     //----------------------------------------------------------
     //! 4) Onsite projectors
     //----------------------------------------------------------
-    if (inp.onsite_radius > 0)
+    const bool spinor_rt = inp.esolver_type == "tddft" && inp.nspin == 4;
+    // The RT observer owns endpoint projection setup, including spinor precision conversion.
+    if (inp.onsite_radius > 0 && !spinor_rt)
     {
-        auto* onsite_p = projectors::OnsiteProjector<double, Device>::get_instance();
-        onsite_p->init(inp.orbital_dir,
-                &ucell,
-                *(kspw_psi),
-                kv,
-                *(pw_wfc),
-                sf,
-                inp.onsite_radius,
-                PARAM.globalv.nqx,
-                PARAM.globalv.dq,
-                pelec->wg,
-                pelec->ekb);
+        projectors::OnsiteProjector<double, Device> *onsite_p =
+            projectors::OnsiteProjector<double, Device>::get_instance();
+        onsite_p->init(
+            inp.orbital_dir, &ucell, *onsite_psi, kv, *(pw_wfc), sf, inp.onsite_radius, PARAM.globalv.nqx,
+            PARAM.globalv.dq, pelec->wg, pelec->ekb);
     }
 
     //----------------------------------------------------------
@@ -90,131 +84,97 @@ void pw::setup_pot(const int istep,
     //----------------------------------------------------------
     if (inp.sc_mag_switch)
     {
-        spinconstrain::SpinConstrain<std::complex<double>>& sc
-            = spinconstrain::SpinConstrain<std::complex<double>>::getScInstance();
-        sc.init_sc(inp.sc_thr,
-                   inp.nsc,
-                   inp.nsc_min,
-                   inp.alpha_trial,
-                   inp.sccut,
-                   inp.sc_drop_thr,
-                   ucell,
-                   inp.sc_direction_only,
-                   nullptr, // parallel orbitals
-                   inp.nspin,
-                   kv,
-                   p_hamilt,
-                   kspw_psi,
+        spinconstrain::SpinConstrain<std::complex<double>> &sc =
+            spinconstrain::SpinConstrain<std::complex<double>>::getScInstance();
+        sc.init_sc(
+            inp.sc_thr, inp.nsc, inp.nsc_min, inp.alpha_trial, inp.sccut, inp.sc_drop_thr, ucell, inp.sc_direction_only,
+            nullptr, // parallel orbitals
+            inp.nspin, kv, p_hamilt, kspw_psi,
 #ifdef __LCAO
-                   nullptr, // density matrix, not useful in LCAO, mohan note 2025-11-03
+            nullptr, // density matrix, not useful in LCAO, mohan note 2025-11-03
 #endif
-                   pelec,
-                   pw_wfc);
-    }
-
-    //----------------------------------------------------------
-    //! 6) DFT+U algorithm
-    // This should not called in before_scf (esolver), it should be
-    // called in before_all_runners (esolver), which should 
-    // be improved later. Mohan note 2025-11-06
-    //----------------------------------------------------------
-    if (inp.dft_plus_u)
-    {
-        dftu.init_base(ucell,
-                  PARAM.globalv.npol,
-                  inp.nspin, inp.l_channel, inp.yukawa_potential,
-                  inp.yukawa_lambda,
-                  PARAM.globalv.global_readin_dir,
-                  PARAM.globalv.global_out_dir,
-                  inp.init_chg,
-                  inp.device,
-                  PARAM.globalv.hubbard_u,
-                  PARAM.globalv.uramping,
-                  inp.init_occ_mat,
-                  inp.mixing_dftu,
-                  DFTU_BASE::SOC_LAYOUT_PAULI);
+            pelec, pw_wfc);
     }
 
     return;
 }
 
 template void pw::setup_pot<std::complex<float>, base_device::DEVICE_CPU>(
-        const int istep,  // ionic step
-        UnitCell& ucell, // unitcell
-        const K_Vectors &kv, // kpoints
-        Structure_Factor &sf, // structure factors
-        elecstate::ElecState *pelec, // pointer of electrons
-        const Parallel_Grid &para_grid, // parallel of FFT grids
-        const Charge &chr, // charge density
-        pseudopot_cell_vl &locpp, // local pseudopotentials
-        pseudopot_cell_vnl &ppcell, // non-local pseudopotentials
-        Plus_U_Base &dftu, // mohan add 2025-11-06
-        VSep* vsep_cell, // U-1/2 method
-        psi::Psi<std::complex<float>, base_device::DEVICE_CPU>* kspw_psi, // electronic wave functions
-        hamilt::HamiltBase* p_hamilt, // hamiltonian
-        ModulePW::PW_Basis_K *pw_wfc,  // pw for wfc
-        const ModulePW::PW_Basis *pw_rhod, // pw for rhod
-        const std::string& out_dir,
-        const Input_para& inp); // input parameters
-
+    const int istep,                                                  // ionic step
+    UnitCell &ucell,                                                  // unitcell
+    const K_Vectors &kv,                                              // kpoints
+    Structure_Factor &sf,                                             // structure factors
+    elecstate::ElecState *pelec,                                      // pointer of electrons
+    const Parallel_Grid &para_grid,                                   // parallel of FFT grids
+    const Charge &chr,                                                // charge density
+    pseudopot_cell_vl &locpp,                                         // local pseudopotentials
+    pseudopot_cell_vnl &ppcell,                                       // non-local pseudopotentials
+    VSep *vsep_cell,                                                  // U-1/2 method
+    psi::Psi<std::complex<float>, base_device::DEVICE_CPU> *kspw_psi, // electronic wave functions
+    psi::Psi<std::complex<double>, base_device::DEVICE_CPU> *onsite_psi,
+    hamilt::HamiltBase *p_hamilt,      // hamiltonian
+    ModulePW::PW_Basis_K *pw_wfc,      // pw for wfc
+    const ModulePW::PW_Basis *pw_rhod, // pw for rhod
+    const std::string &out_dir,
+    const Input_para &inp); // input parameters
 
 template void pw::setup_pot<std::complex<double>, base_device::DEVICE_CPU>(
-        const int istep,  // ionic step
-        UnitCell& ucell, // unitcell
-        const K_Vectors &kv, // kpoints
-        Structure_Factor &sf, // structure factors
-        elecstate::ElecState *pelec, // pointer of electrons
-        const Parallel_Grid &para_grid, // parallel of FFT grids
-        const Charge &chr, // charge density
-        pseudopot_cell_vl &locpp, // local pseudopotentials
-        pseudopot_cell_vnl &ppcell, // non-local pseudopotentials
-        Plus_U_Base &dftu, // mohan add 2025-11-06
-        VSep* vsep_cell, // U-1/2 method
-        psi::Psi<std::complex<double>, base_device::DEVICE_CPU>* kspw_psi, // electronic wave functions
-        hamilt::HamiltBase* p_hamilt, // hamiltonian
-        ModulePW::PW_Basis_K *pw_wfc,  // pw for wfc
-        const ModulePW::PW_Basis *pw_rhod, // pw for rhod
-        const std::string& out_dir,
-        const Input_para& inp); // input parameters
+    const int istep,                                                   // ionic step
+    UnitCell &ucell,                                                   // unitcell
+    const K_Vectors &kv,                                               // kpoints
+    Structure_Factor &sf,                                              // structure factors
+    elecstate::ElecState *pelec,                                       // pointer of electrons
+    const Parallel_Grid &para_grid,                                    // parallel of FFT grids
+    const Charge &chr,                                                 // charge density
+    pseudopot_cell_vl &locpp,                                          // local pseudopotentials
+    pseudopot_cell_vnl &ppcell,                                        // non-local pseudopotentials
+    VSep *vsep_cell,                                                   // U-1/2 method
+    psi::Psi<std::complex<double>, base_device::DEVICE_CPU> *kspw_psi, // electronic wave functions
+    psi::Psi<std::complex<double>, base_device::DEVICE_CPU> *onsite_psi,
+    hamilt::HamiltBase *p_hamilt,      // hamiltonian
+    ModulePW::PW_Basis_K *pw_wfc,      // pw for wfc
+    const ModulePW::PW_Basis *pw_rhod, // pw for rhod
+    const std::string &out_dir,
+    const Input_para &inp); // input parameters
 
 #if ((defined __CUDA) || (defined __ROCM))
 
 template void pw::setup_pot<std::complex<float>, base_device::DEVICE_GPU>(
-        const int istep,  // ionic step
-        UnitCell& ucell, // unitcell
-        const K_Vectors &kv, // kpoints
-        Structure_Factor &sf, // structure factors
-        elecstate::ElecState *pelec, // pointer of electrons
-        const Parallel_Grid &para_grid, // parallel of FFT grids
-        const Charge &chr, // charge density
-        pseudopot_cell_vl &locpp, // local pseudopotentials
-        pseudopot_cell_vnl &ppcell, // non-local pseudopotentials
-        Plus_U_Base &dftu, // mohan add 2025-11-06
-        VSep* vsep_cell, // U-1/2 method
-        psi::Psi<std::complex<float>, base_device::DEVICE_GPU>* kspw_psi, // electronic wave functions
-        hamilt::HamiltBase* p_hamilt, // hamiltonian
-        ModulePW::PW_Basis_K *pw_wfc,  // pw for wfc
-        const ModulePW::PW_Basis *pw_rhod, // pw for rhod
-        const std::string& out_dir,
-        const Input_para& inp); // input parameters
+    const int istep,                                                  // ionic step
+    UnitCell &ucell,                                                  // unitcell
+    const K_Vectors &kv,                                              // kpoints
+    Structure_Factor &sf,                                             // structure factors
+    elecstate::ElecState *pelec,                                      // pointer of electrons
+    const Parallel_Grid &para_grid,                                   // parallel of FFT grids
+    const Charge &chr,                                                // charge density
+    pseudopot_cell_vl &locpp,                                         // local pseudopotentials
+    pseudopot_cell_vnl &ppcell,                                       // non-local pseudopotentials
+    VSep *vsep_cell,                                                  // U-1/2 method
+    psi::Psi<std::complex<float>, base_device::DEVICE_GPU> *kspw_psi, // electronic wave functions
+    psi::Psi<std::complex<double>, base_device::DEVICE_GPU> *onsite_psi,
+    hamilt::HamiltBase *p_hamilt,      // hamiltonian
+    ModulePW::PW_Basis_K *pw_wfc,      // pw for wfc
+    const ModulePW::PW_Basis *pw_rhod, // pw for rhod
+    const std::string &out_dir,
+    const Input_para &inp); // input parameters
 
 template void pw::setup_pot<std::complex<double>, base_device::DEVICE_GPU>(
-        const int istep,  // ionic step
-        UnitCell& ucell, // unitcell
-        const K_Vectors &kv, // kpoints
-        Structure_Factor &sf, // structure factors
-        elecstate::ElecState *pelec, // pointer of electrons
-        const Parallel_Grid &para_grid, // parallel of FFT grids
-        const Charge &chr, // charge density
-        pseudopot_cell_vl &locpp, // local pseudopotentials
-        pseudopot_cell_vnl &ppcell, // non-local pseudopotentials
-        Plus_U_Base &dftu, // mohan add 2025-11-06
-        VSep* vsep_cell, // U-1/2 method
-        psi::Psi<std::complex<double>, base_device::DEVICE_GPU>* kspw_psi, // electronic wave functions
-        hamilt::HamiltBase* p_hamilt, // hamiltonian
-        ModulePW::PW_Basis_K *pw_wfc,  // pw for wfc
-        const ModulePW::PW_Basis *pw_rhod, // pw for rhod
-        const std::string& out_dir,
-        const Input_para& inp); // input parameters
+    const int istep,                                                   // ionic step
+    UnitCell &ucell,                                                   // unitcell
+    const K_Vectors &kv,                                               // kpoints
+    Structure_Factor &sf,                                              // structure factors
+    elecstate::ElecState *pelec,                                       // pointer of electrons
+    const Parallel_Grid &para_grid,                                    // parallel of FFT grids
+    const Charge &chr,                                                 // charge density
+    pseudopot_cell_vl &locpp,                                          // local pseudopotentials
+    pseudopot_cell_vnl &ppcell,                                        // non-local pseudopotentials
+    VSep *vsep_cell,                                                   // U-1/2 method
+    psi::Psi<std::complex<double>, base_device::DEVICE_GPU> *kspw_psi, // electronic wave functions
+    psi::Psi<std::complex<double>, base_device::DEVICE_GPU> *onsite_psi,
+    hamilt::HamiltBase *p_hamilt,      // hamiltonian
+    ModulePW::PW_Basis_K *pw_wfc,      // pw for wfc
+    const ModulePW::PW_Basis *pw_rhod, // pw for rhod
+    const std::string &out_dir,
+    const Input_para &inp); // input parameters
 
 #endif

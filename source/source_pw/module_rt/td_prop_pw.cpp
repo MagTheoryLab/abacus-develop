@@ -1,0 +1,127 @@
+#include "source_pw/module_rt/td_prop_pw.h"
+
+#include "source_pw/module_rt/prop_cn_pw.h"
+#include "source_pw/module_rt/prop_etrs_pw.h"
+
+#include <utility>
+
+namespace pw
+{
+template <typename T, typename Device>
+std::unique_ptr<TDPropPW<T, Device>> make_td_prop(
+    const ModulePW::PW_Basis_K &basis,
+    const Input_para &input,
+    int npol,
+    const std::vector<int> &global_k,
+    const hsolver::diag_comm_info &comm,
+    std::ostream &log)
+{
+    const hsolver::OrthMethod orth_method = hsolver::parse_orth_method(input.td_orthonormal);
+    std::unique_ptr<hsolver::TDOrbOps<T, Device>> orb_ops(
+        new hsolver::TDOrbOps<T, Device>(npol, orth_method, input.td_out_stat, global_k, comm, log));
+    std::unique_ptr<PWProp<T, Device>> prop;
+    if (input.propagator == 0)
+    {
+        hsolver::CNControls cn_ctrl;
+        cn_ctrl.linear.solver = hsolver::parse_linear_method(input.lin_solver);
+        cn_ctrl.linear.tolerance = input.lin_thr;
+        cn_ctrl.linear.max_iterations = input.lin_maxiter;
+        cn_ctrl.linear.restart = input.lin_gmres_restart;
+        cn_ctrl.linear.reconstruct = input.lin_reconstruct;
+        cn_ctrl.preconditioner = hsolver::parse_pw_precond(input.lin_precond);
+        cn_ctrl.cn_init = input.td_cn_init;
+        cn_ctrl.kinetic_enabled = input.t_in_h;
+        prop.reset(new CNPropPW<T, Device>(basis, cn_ctrl, npol, global_k, comm, log));
+    }
+    else
+    {
+        hsolver::ExpControls exp_ctrl;
+        if (input.td_exp_method == "taylor")
+        {
+            exp_ctrl.expansion = hsolver::ExpMethod::taylor;
+        }
+        exp_ctrl.taylor_order = input.td_exp_order;
+        exp_ctrl.rel_tol = input.td_exp_thr;
+        exp_ctrl.krylov_max = input.td_exp_krylov_dim;
+        prop.reset(new ETRSPropPW<T, Device>(exp_ctrl, npol, global_k, comm, log));
+    }
+
+    return std::unique_ptr<TDPropPW<T, Device>>(new TDPropPW<T, Device>(std::move(orb_ops), std::move(prop)));
+}
+
+template <typename T, typename Device>
+TDPropPW<T, Device>::TDPropPW(
+    std::unique_ptr<hsolver::TDOrbOps<T, Device>> orb_ops, std::unique_ptr<PWProp<T, Device>> prop)
+    : orb_ops_(std::move(orb_ops)), prop_(std::move(prop))
+{
+}
+
+template <typename T, typename Device>
+double TDPropPW<T, Device>::sample_time(double left, double right) const
+{
+    return prop_->sample_time(left, right);
+}
+
+template <typename T, typename Device>
+void TDPropPW<T, Device>::begin_trial()
+{
+    prop_->begin_trial();
+}
+
+template <typename T, typename Device>
+void TDPropPW<T, Device>::evolve(
+    TDHamiltPW<T, Device> *hamilt,
+    const typename GetTypeReal<T>::type *veff,
+    const int &nveff,
+    const TDHistoryPW<T, Device> &history,
+    const elecstate::TDFieldManager &field,
+    const unitcell::IonicState &sample,
+    const unitcell::IonicState &right,
+    psi::Psi<T, Device> *current,
+    const int &totstep,
+    const int &scf_iter,
+    const bool &log_detail)
+{
+    prop_->evolve(hamilt, history, veff, nveff, field, sample, right, current, totstep, scf_iter, log_detail);
+    orb_ops_->correct(current, totstep, scf_iter, log_detail);
+
+    // Select endpoint projectors, velocities and fields for band-energy evaluation.
+    const ModuleBase::Vector3<double> &vecpot_ha = field.A_right_ha();
+    hamilt->bind_sample(veff, vecpot_ha, right);
+}
+
+template class TDPropPW<std::complex<float>, base_device::DEVICE_CPU>;
+template std::unique_ptr<TDPropPW<std::complex<float>, base_device::DEVICE_CPU>> make_td_prop(
+    const ModulePW::PW_Basis_K &,
+    const Input_para &,
+    int,
+    const std::vector<int> &,
+    const hsolver::diag_comm_info &,
+    std::ostream &);
+template class TDPropPW<std::complex<double>, base_device::DEVICE_CPU>;
+template std::unique_ptr<TDPropPW<std::complex<double>, base_device::DEVICE_CPU>> make_td_prop(
+    const ModulePW::PW_Basis_K &,
+    const Input_para &,
+    int,
+    const std::vector<int> &,
+    const hsolver::diag_comm_info &,
+    std::ostream &);
+#if defined(__CUDA) || defined(__ROCM)
+template class TDPropPW<std::complex<float>, base_device::DEVICE_GPU>;
+template std::unique_ptr<TDPropPW<std::complex<float>, base_device::DEVICE_GPU>> make_td_prop(
+    const ModulePW::PW_Basis_K &,
+    const Input_para &,
+    int,
+    const std::vector<int> &,
+    const hsolver::diag_comm_info &,
+    std::ostream &);
+template class TDPropPW<std::complex<double>, base_device::DEVICE_GPU>;
+template std::unique_ptr<TDPropPW<std::complex<double>, base_device::DEVICE_GPU>> make_td_prop(
+    const ModulePW::PW_Basis_K &,
+    const Input_para &,
+    int,
+    const std::vector<int> &,
+    const hsolver::diag_comm_info &,
+    std::ostream &);
+#endif
+} // namespace pw

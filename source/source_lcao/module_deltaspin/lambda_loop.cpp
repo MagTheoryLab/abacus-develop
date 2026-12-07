@@ -133,7 +133,7 @@ bool spinconstrain::SpinConstrain<std::complex<double>>::run_lambda_loop(
     int nlocal = 0;
     if (projected)
     {
-        nlocal = this->ParaV->get_global_row_size();
+        nlocal = this->ParaV->para_2d().nrglb();
         const int limit = std::numeric_limits<int>::max();
         projected = nlocal > bands && nlocal % 2 == 0 && nlocal <= limit / nlocal && nat > 0 && nat <= 65535;
         if (projected)
@@ -208,7 +208,7 @@ bool spinconstrain::SpinConstrain<std::complex<double>>::run_lambda_loop(
             // STEP -1: INITIALIZATION
             // Compute initial magnetic moments and save starting state
             // =============================================================
-            this->cal_mw_from_lambda(i_step, nullptr, lcao_solver, capture_reference);
+            this->cal_mw_from_lambda(i_step, nullptr, lcao_solver, capture_reference, ofs_running);
             spin = this->state_.get_mi();
 #if defined(__CUDA) && defined(__MPI) && defined(__LCAO)
             if (projected)
@@ -244,7 +244,7 @@ bool spinconstrain::SpinConstrain<std::complex<double>>::run_lambda_loop(
             if(this->state_.direction_only_)
             for (int ia = 0; ia < nat; ia++)
             {
-                const auto& target = this->state_.target_mag_[ia];
+                const ModuleBase::Vector3<double>& target = this->state_.target_mag_[ia];
                 const double norm = std::sqrt(target.x*target.x + target.y*target.y + target.z*target.z);
 
                 if (norm > 1e-8) {
@@ -307,7 +307,7 @@ bool spinconstrain::SpinConstrain<std::complex<double>>::run_lambda_loop(
                     stop_projecting();
                 }
 #endif
-                this->cal_mw_from_lambda(i_step, delta_lambda.data(), lcao_solver, nullptr);
+                this->cal_mw_from_lambda(i_step, delta_lambda.data(), lcao_solver, nullptr, ofs_running);
 #if defined(__CUDA) && defined(__MPI) && defined(__LCAO)
                 if (refresh_ritz)
                 {
@@ -326,7 +326,7 @@ bool spinconstrain::SpinConstrain<std::complex<double>>::run_lambda_loop(
                 // Gradient has decayed: further optimization yields diminishing returns
                 // Apply the last successful step and exit
                 add_scalar_multiply_2d(initial_lambda, dnu_last_step, one, this->state_.get_lambda());
-                this->update_psi_charge(dnu_last_step.data(), true, true);
+                this->update_psi_charge(dnu_last_step.data(), true, true, ofs_running);
 #ifdef __MPI
                 duration = (double)(MPI_Wtime() - iterstart);
 #else
@@ -359,7 +359,7 @@ bool spinconstrain::SpinConstrain<std::complex<double>>::run_lambda_loop(
         if(this->state_.direction_only_)
         for (int ia = 0; ia < nat; ia++)
         {
-            const auto& target = this->state_.target_mag_[ia];
+            const ModuleBase::Vector3<double>& target = this->state_.target_mag_[ia];
             const double norm = std::sqrt(target.x*target.x + target.y*target.y + target.z*target.z);
 
             if (norm > 1e-8) {
@@ -414,7 +414,7 @@ bool spinconstrain::SpinConstrain<std::complex<double>>::run_lambda_loop(
             // Save RMS for ESolver to display in the SCF iteration table.
             this->last_rms_error_ = rms_error;
             // Converged or max steps reached: final update
-            this->update_psi_charge(dnu_last_step.data(), rerun, true);
+            this->update_psi_charge(dnu_last_step.data(), rerun, true, ofs_running);
 
             // [PW basis] Extra verification: re-compute Mi from scratch
             if(PARAM.inp.basis_type == "pw")
@@ -479,7 +479,7 @@ bool spinconstrain::SpinConstrain<std::complex<double>>::run_lambda_loop(
         // Use target_mag_adj (copy with parallel components added) instead of mutating target_mag_
         if(this->state_.direction_only_)
         for (int ia = 0; ia < nat; ia++) {
-            const auto& target = target_mag_adj[ia];
+            const ModuleBase::Vector3<double>& target = target_mag_adj[ia];
             const double norm = std::sqrt(target.x*target.x + target.y*target.y + target.z*target.z);
 
             if (norm > 1e-8) {
@@ -514,7 +514,7 @@ bool spinconstrain::SpinConstrain<std::complex<double>>::run_lambda_loop(
 #endif
         if (!projected_trial)
         {
-            this->cal_mw_from_lambda(i_step, delta_lambda.data(), lcao_solver, nullptr);
+            this->cal_mw_from_lambda(i_step, delta_lambda.data(), lcao_solver, nullptr, ofs_running);
         }
         spin_plus = this->state_.get_mi();
 
@@ -531,7 +531,7 @@ bool spinconstrain::SpinConstrain<std::complex<double>>::run_lambda_loop(
         // Use target_mag_adj (copy) instead of mutating target_mag_
         if(this->state_.direction_only_)
         for (int ia = 0; ia < nat; ia++) {
-            const auto& target = target_mag_adj[ia];
+            const ModuleBase::Vector3<double>& target = target_mag_adj[ia];
             const double norm = std::sqrt(target.x*target.x + target.y*target.y + target.z*target.z);
 
             if (norm > 1e-8) {

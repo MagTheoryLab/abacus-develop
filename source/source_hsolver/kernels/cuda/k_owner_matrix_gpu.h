@@ -4,7 +4,7 @@
 #include <complex>
 #include <memory>
 
-class Parallel_2D;
+class Parallel_Blkcyclic;
 
 namespace hsolver
 {
@@ -13,7 +13,7 @@ namespace hsolver
 class KOwnerMatrixGpu
 {
   public:
-    KOwnerMatrixGpu(const Parallel_2D& layout, int world_rank, bool receives_matrices);
+    KOwnerMatrixGpu(const Parallel_Blkcyclic& layout, int world_rank, bool receives_matrices);
     ~KOwnerMatrixGpu();
     void gather(const std::complex<double>* h, const std::complex<double>* s, int owner);
     void gather_device(const std::complex<double>* h, const std::complex<double>* s, int owner);

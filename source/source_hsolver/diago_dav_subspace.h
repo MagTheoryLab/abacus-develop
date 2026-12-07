@@ -38,12 +38,22 @@ class Diago_DavSubspace
 
     ~Diago_DavSubspace();
 
+    /// General operators (for example LR-TDDFT) need not have a single k point.
     int diag(const HSOperator<T, Device>& op,
              T* psi_in,
              const int psi_in_dmax,
              Real* eigenvalue_in,
              const std::vector<double>& ethr_band,
              const bool& scf_type);
+
+    /// ik is the pool-local k-point index, used only in breakdown diagnostics.
+    int diag(const HSOperator<T, Device>& op,
+             T* psi_in,
+             const int psi_in_dmax,
+             Real* eigenvalue_in,
+             const std::vector<double>& ethr_band,
+             const bool& scf_type,
+             const int ik);
 
   private:
     /// for MPI communication
@@ -104,13 +114,15 @@ class Diago_DavSubspace
     int cal_grad(const HSOperator<T, Device>& op,
                   const int& dim,
                   const int& nbase,
-                  const int& notconv,
+                  int& notconv,
                   T* psi_iter,
                   T* hpsi,
                   T* spsi,
                   T* vcc,
-                  const int* unconv,
-                  std::vector<Real>* eigenvalue_iter);
+                  int* unconv,
+                  const std::vector<Real>* eigenvalue_iter,
+                  const std::vector<double>& ethr_band,
+                  const int ik);
 
     void cal_elem(const int& dim,
                   int& nbase,
@@ -148,11 +160,24 @@ class Diago_DavSubspace
                      std::vector<Real>* eigenvalue_iter,
                      T* vcc);
 
+    // Retry path for a failed single-precision GPU generalized subspace solve:
+    // rebuilds the subspace matrices in double precision and applies canonical
+    // orthogonalization to the rank-deficient overlap.
+    void diag_zhegvx_dp_fallback(const int& nbase,
+                                 const int& nband,
+                                 std::vector<Real>* eigenvalue_iter);
+
+    // Direct buffer-level access to the subspace eigensolver entry for
+    // unittests/test_diago_dav_subspace.cpp; production callers go through
+    // diag().
+    friend class DavSubspaceFallbackTestAccess;
+
     int diag_once(const HSOperator<T, Device>& op,
                   T* psi_in,
                   const int psi_in_dmax,
                   Real* eigenvalue_in,
-                  const std::vector<double>& ethr_band);
+                  const std::vector<double>& ethr_band,
+                  const int ik);
 
     bool test_exit_cond(const int& ntry, const int& notconv, const bool& scf);
 

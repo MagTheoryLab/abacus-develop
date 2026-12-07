@@ -60,7 +60,7 @@ template <typename TK>
 void SpinConstrain<TK>::set_ParaV(Parallel_Orbitals* ParaV_in)
 {
     this->ParaV = ParaV_in;
-    int nloc = this->ParaV->nloc;
+    int nloc = this->ParaV->para_2d().size();
     if (nloc <= 0)
     {
         ModuleBase::WARNING_QUIT("SpinConstrain::set_ParaV", "nloc <= 0");
@@ -90,7 +90,7 @@ void SpinConstrain<TK>::reset_dspin_operator()
     }
     if (this->state_.get_nspin() == 4)
     {
-        auto* dspin = dynamic_cast<hamilt::DeltaSpin<hamilt::OperatorLCAO<std::complex<double>, std::complex<double>>>*>(this->p_operator);
+        hamilt::DeltaSpin<hamilt::OperatorLCAO<std::complex<double>, std::complex<double>>>* dspin = dynamic_cast<hamilt::DeltaSpin<hamilt::OperatorLCAO<std::complex<double>, std::complex<double>>>*>(this->p_operator);
         if (dspin)
         {
             dspin->reset_initialized();
@@ -98,7 +98,7 @@ void SpinConstrain<TK>::reset_dspin_operator()
     }
     else if (this->state_.get_nspin() == 2)
     {
-        auto* dspin = dynamic_cast<hamilt::DeltaSpin<hamilt::OperatorLCAO<std::complex<double>, double>>*>(this->p_operator);
+        hamilt::DeltaSpin<hamilt::OperatorLCAO<std::complex<double>, double>>* dspin = dynamic_cast<hamilt::DeltaSpin<hamilt::OperatorLCAO<std::complex<double>, double>>*>(this->p_operator);
         if (dspin)
         {
             dspin->reset_initialized();

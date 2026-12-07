@@ -1,0 +1,81 @@
+#ifndef PW_TD_PROP_PW_H
+#define PW_TD_PROP_PW_H
+#include "source_estate/module_pot/td_field_manager.h"
+#include "source_io/module_parameter/input_parameter.h"
+#include "source_pw/module_rt/td_hamilt_pw.h"
+#include "source_pw/module_rt/td_history_pw.h"
+#include "source_pw/module_rt/td_orbital_ops.h"
+
+namespace pw
+{
+/** @brief Method-specific wavefunction map; density and acceptance stay above it. */
+template <typename T, typename Device>
+class PWProp
+{
+  public:
+    virtual ~PWProp() = default;
+
+    virtual void begin_trial() = 0;
+
+    virtual double sample_time(double left, double right) const = 0;
+
+    virtual void evolve(
+        TDHamiltPW<T, Device> *hamilt,
+        const TDHistoryPW<T, Device> &history,
+        const typename GetTypeReal<T>::type *veff,
+        int nveff,
+        const elecstate::TDFieldManager &field,
+        const unitcell::IonicState &sample,
+        const unitcell::IonicState &right,
+        psi::Psi<T, Device> *current,
+        int totstep,
+        int scf_iter,
+        bool log_detail) = 0;
+};
+
+/** @brief Sole PW propagation entry point, independent of the selected method. */
+template <typename T, typename Device>
+class TDPropPW
+{
+  public:
+    /** @brief Take ownership of the initialized orbital service and propagator. */
+    TDPropPW(std::unique_ptr<hsolver::TDOrbOps<T, Device>> orb_ops, std::unique_ptr<PWProp<T, Device>> prop);
+
+    void begin_trial();
+
+    double sample_time(double left, double right) const;
+
+    hsolver::TDOrbOps<T, Device> &orbitals() { return *orb_ops_; }
+
+    /** @brief Select endpoint operators before returning to density construction.
+     * totstep is the global electronic-step index; scf_iter counts corrector iterations within its trial interval.
+     */
+    void evolve(
+        TDHamiltPW<T, Device> *hamilt,
+        const typename GetTypeReal<T>::type *veff,
+        const int &nveff,
+        const TDHistoryPW<T, Device> &history,
+        const elecstate::TDFieldManager &field,
+        const unitcell::IonicState &sample,
+        const unitcell::IonicState &right,
+        psi::Psi<T, Device> *current,
+        const int &totstep,
+        const int &scf_iter,
+        const bool &log_detail);
+
+  private:
+    std::unique_ptr<hsolver::TDOrbOps<T, Device>> orb_ops_;
+    std::unique_ptr<PWProp<T, Device>> prop_;
+};
+
+/** @brief Resolve input controls and construct only the selected propagation method. */
+template <typename T, typename Device>
+std::unique_ptr<TDPropPW<T, Device>> make_td_prop(
+    const ModulePW::PW_Basis_K &basis,
+    const Input_para &input,
+    int npol,
+    const std::vector<int> &global_k,
+    const hsolver::diag_comm_info &comm,
+    std::ostream &log);
+} // namespace pw
+#endif

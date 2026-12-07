@@ -26,12 +26,14 @@ void PulayForceStress::cal_pulay_fs(
         const int iat = ucell.iwt2iat[i];
         for (int j = 0; j < nlocal; ++j)
         {
-            const int mu = pv.global2local_row(j);
-            const int nu = pv.global2local_col(i);
+            const int mu = pv.para_2d().irloc(j);
+            const int nu = pv.para_2d().icloc(i);
 
             if (mu >= 0 && nu >= 0)
             {
-                const int index = mu * pv.ncol + nu;
+                const std::size_t index = static_cast<std::size_t>(mu)
+                                        * static_cast<std::size_t>(pv.para_2d().ncloc())
+                                        + static_cast<std::size_t>(nu);
                 double sum = 0.0;
                 for (int is = 0; is < nspin; ++is) 
                 { 
@@ -90,7 +92,7 @@ void PulayForceStress::cal_pulay_fs(
             const double** dHSx, 
             const double** dHSxy, 
             const double* dtau, 
-            const int& irr)
+            const std::size_t& irr)
     {
         int ij = 0;
         for (int i = 0; i < 3; ++i) 
@@ -127,7 +129,7 @@ void PulayForceStress::cal_pulay_fs(
             const double** dHSx, 
             const double** dHSxy, 
             const double* dtau, 
-            const int& irr)
+            const std::size_t& irr)
     {
         for (int i = 0; i < 3; ++i) 
         { 

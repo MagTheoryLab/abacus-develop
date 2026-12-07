@@ -1,0 +1,3 @@
+Test out_dmk=1: density matrix in k-space (dm_nao.txt), gamma-only.
+System H2 (2 atoms); calc=scf, ecutwfc=25.0, Gamma-only.
+Files - refs: dms1_nao.txt.ref, result.ref.

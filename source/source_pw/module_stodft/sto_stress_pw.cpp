@@ -4,7 +4,7 @@
 #include "source_base/timer.h"
 #include "source_pw/module_pwdft/fs_kin_tools.h"
 #include "source_pw/module_pwdft/fs_nonlocal_tools.h"
-#include "source_pw/module_pwdft/stru_fac.h"
+#include "source_cell/stru_fac.h"
 #include "source_io/module_output/output_log.h"
 #include "source_io/module_parameter/parameter.h"
 
@@ -48,7 +48,7 @@ void Sto_Stress_PW<FPTYPE, Device>::cal_stress(const int nspin,
     this->stress_har(ucell_in, sigmahar, rho_basis, true, chr);
 
     // ewald contribution
-    this->stress_ewa(ucell_in, sigmaewa, rho_basis, true);
+    this->stress_ewa(ucell_in, sigmaewa, rho_basis, p_sf->strucFac, true);
 
     // xc contribution: add gradient corrections(non diagonal)
     for (int i = 0; i < 3; ++i)
@@ -84,7 +84,7 @@ void Sto_Stress_PW<FPTYPE, Device>::cal_stress(const int nspin,
     }
 
     bool ry = false;
-    const bool screen = PARAM.inp.test_stress;
+    const bool screen = PARAM.inp.test_stress && PARAM.inp.calculation != "md";
     ModuleIO::print_stress("TOTAL-STRESS", sigmatot, true, ry, GlobalV::ofs_running);
 
     if (screen)
@@ -181,6 +181,9 @@ void Sto_Stress_PW<FPTYPE, Device>::sto_stress_nl(ModuleBase::matrix& sigma,
 
     hamilt::FS_Nonlocal_tools<FPTYPE, Device> nl_tools(&nlpp, &ucell, p_kv, wfc_basis, p_sf, wg, nullptr);
 
+    // nonlocal_a is only needed by RT-TDDFT
+    const ModuleBase::Vector3<double> nonlocal_a{0.0, 0.0, 0.0};
+
     for (int ik = 0; ik < p_kv->get_nks(); ik++)
     {
         const int nstobands = nchip[ik];
@@ -188,7 +191,8 @@ void Sto_Stress_PW<FPTYPE, Device>::sto_stress_nl(ModuleBase::matrix& sigma,
         const int npw = wfc_basis->npwk[ik];
         psi_in.fix_k(ik);
         stowf.shchi->fix_k(ik);
-        nl_tools.cal_vkb(ik, max_nbands);
+        // Empty velocities retain the SDFT stress model; the nuclear velocity phase is used only in RT-TDDFT.
+        nl_tools.cal_vkb(ik, max_nbands, nonlocal_a, {});
         // calculate becp = <psi|beta> for all beta functions
         nl_tools.cal_becp(ik, nksbands, psi_in.get_pointer(), 0);
         nl_tools.cal_becp(ik, nstobands, stowf.shchi->get_pointer(), nksbands);

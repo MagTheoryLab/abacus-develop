@@ -5,6 +5,7 @@
 #include <cuda_runtime.h>
 #include <iostream>
 #include <memory>
+#include <string>
 
 // #include <base/third_party/cusolver_utils.h> // traits, needed if generic API is used.
 // header provided by cusolver, including some data types and macros.
@@ -29,48 +30,26 @@ struct CudaDeleter {
 template <typename T>
 using unique_cuda_ptr = std::unique_ptr<T, CudaDeleter>;
 
-struct HostDeleter {
-    void operator()(void* ptr) const noexcept {
-        if (ptr) free(ptr);
-    }
-};
-
-template <typename T>
-using unique_host_ptr = std::unique_ptr<T, HostDeleter>;
-
-#if CUDA_VERSION >= 11000
-// Generic API (CUDA 11.0+)
-template <typename T>
+// Assemble a diagnostic for a failed legacy *evd/*gvd eigensolver call:
+// h_info < 0       -> argument #(-h_info) is illegal
+// 0 < h_info <= n  -> the divide-and-conquer iteration did not converge
+// h_info > n       -> the leading minor of order (h_info - n) of B is not
+//                     positive definite (generalized problems only; for the
+//                     standard *evd problems h_info never exceeds n)
 static inline
-void trtri (cusolverDnHandle_t& cusolver_handle, const char& uplo, const char& diag, const int& n, T* A, const int& lda)
+std::string evd_errmsg(const char* routine, const int& h_info, const int& n)
 {
-    size_t d_lwork = 0, h_lwork = 0;
-    using Type = typename GetTypeThrust<T>::type;
-    CHECK_CUSOLVER(cusolverDnXtrtri_bufferSize(cusolver_handle, cublas_fill_mode(uplo), cublas_diag_type(diag), n, GetTypeCuda<T>::cuda_data_type, reinterpret_cast<Type*>(A), lda, &d_lwork, &h_lwork));
-    void* raw_d_work = nullptr;
-    CHECK_CUDA(cudaMalloc((void**)&raw_d_work, d_lwork));
-    unique_cuda_ptr<void> d_work(raw_d_work);
-    unique_host_ptr<void> h_work;
-    if (h_lwork) {
-        void* raw_h_work = malloc(h_lwork);
-        if (raw_h_work == nullptr) {
-            throw std::bad_alloc();
-        }
-        h_work.reset(raw_h_work);
+    std::string msg = std::string(routine) + " failed with info = " + std::to_string(h_info);
+    if (h_info > n) {
+        msg += " (leading minor of order " + std::to_string(h_info - n) + " of B is not positive definite)";
+    } else if (h_info > 0) {
+        msg += " (D&C failed to converge)";
+    } else {
+        msg += " (illegal argument #" + std::to_string(-h_info) + ")";
     }
-    int h_info = 0;
-    int* raw_d_info = nullptr;
-    CHECK_CUDA(cudaMalloc((void**)&raw_d_info, sizeof(int)));
-    unique_cuda_ptr<int> d_info(raw_d_info);
-    CHECK_CUSOLVER(cusolverDnXtrtri(cusolver_handle, cublas_fill_mode(uplo), cublas_diag_type(diag), n, GetTypeCuda<T>::cuda_data_type, reinterpret_cast<Type*>(A), n, d_work.get(), d_lwork, h_work.get(), h_lwork, d_info.get()));
-    CHECK_CUDA(cudaMemcpy(&h_info, d_info.get(), sizeof(int), cudaMemcpyDeviceToHost));
-    if (h_info != 0) {
-        throw std::runtime_error("trtri: failed to invert matrix");
-    }
+    return msg;
 }
-#else
-#error "CUDA version < 11.0 is not supported. cusolverDnXtrtri (CUDA 11.0+) is required."
-#endif
+
 
 static inline
 void potri (cusolverDnHandle_t& cusolver_handle, const char& uplo, const char& diag, const int& n, float * A, const int& lda)
@@ -187,7 +166,8 @@ void heevd (cusolverDnHandle_t& cusolver_handle, const char& jobz, const char& u
 
     CHECK_CUDA(cudaMemcpy(&h_info, d_info.get(), sizeof(int), cudaMemcpyDeviceToHost));
     if (h_info != 0) {
-        throw std::runtime_error("heevd: failed to invert matrix");
+        const std::string msg = evd_errmsg("cusolverDnSsyevd (float)", h_info, n);
+        throw std::runtime_error(msg);
     }
 }
 static inline
@@ -209,7 +189,8 @@ void heevd (cusolverDnHandle_t& cusolver_handle, const char& jobz, const char& u
 
     CHECK_CUDA(cudaMemcpy(&h_info, d_info.get(), sizeof(int), cudaMemcpyDeviceToHost));
     if (h_info != 0) {
-        throw std::runtime_error("heevd: failed to invert matrix");
+        const std::string msg = evd_errmsg("cusolverDnDsyevd (double)", h_info, n);
+        throw std::runtime_error(msg);
     }
 }
 static inline
@@ -231,7 +212,8 @@ void heevd (cusolverDnHandle_t& cusolver_handle, const char& jobz, const char& u
 
     CHECK_CUDA(cudaMemcpy(&h_info, d_info.get(), sizeof(int), cudaMemcpyDeviceToHost));
     if (h_info != 0) {
-        throw std::runtime_error("heevd: failed to invert matrix");
+        const std::string msg = evd_errmsg("cusolverDnCheevd (complex<float>)", h_info, n);
+        throw std::runtime_error(msg);
     }
 }
 static inline
@@ -253,7 +235,8 @@ void heevd (cusolverDnHandle_t& cusolver_handle, const char& jobz, const char& u
 
     CHECK_CUDA(cudaMemcpy(&h_info, d_info.get(), sizeof(int), cudaMemcpyDeviceToHost));
     if (h_info != 0) {
-        throw std::runtime_error("heevd: failed to invert matrix");
+        const std::string msg = evd_errmsg("cusolverDnZheevd (complex<double>)", h_info, n);
+        throw std::runtime_error(msg);
     }
 }
 
@@ -505,8 +488,8 @@ void hegvd (cusolverDnHandle_t& cusolver_handle, const int& itype, const char& j
 
     CHECK_CUDA(cudaMemcpy(&h_info, d_info.get(), sizeof(int), cudaMemcpyDeviceToHost));
     if (h_info != 0) {
-        throw std::runtime_error("hegvd failed: info=" + std::to_string(h_info)
-                                 + ", n=" + std::to_string(n));
+        const std::string msg = evd_errmsg("cusolverDnSsygvd (float)", h_info, n);
+        throw std::runtime_error(msg);
     }
 }
 static inline
@@ -528,8 +511,8 @@ void hegvd (cusolverDnHandle_t& cusolver_handle, const int& itype, const char& j
 
     CHECK_CUDA(cudaMemcpy(&h_info, d_info.get(), sizeof(int), cudaMemcpyDeviceToHost));
     if (h_info != 0) {
-        throw std::runtime_error("hegvd failed: info=" + std::to_string(h_info)
-                                 + ", n=" + std::to_string(n));
+        const std::string msg = evd_errmsg("cusolverDnDsygvd (double)", h_info, n);
+        throw std::runtime_error(msg);
     }
 }
 static inline
@@ -551,8 +534,8 @@ void hegvd (cusolverDnHandle_t& cusolver_handle, const int& itype, const char& j
 
     CHECK_CUDA(cudaMemcpy(&h_info, d_info.get(), sizeof(int), cudaMemcpyDeviceToHost));
     if (h_info != 0) {
-        throw std::runtime_error("hegvd failed: info=" + std::to_string(h_info)
-                                 + ", n=" + std::to_string(n));
+        const std::string msg = evd_errmsg("cusolverDnChegvd (complex<float>)", h_info, n);
+        throw std::runtime_error(msg);
     }
 }
 static inline
@@ -574,8 +557,8 @@ void hegvd (cusolverDnHandle_t& cusolver_handle, const int& itype, const char& j
 
     CHECK_CUDA(cudaMemcpy(&h_info, d_info.get(), sizeof(int), cudaMemcpyDeviceToHost));
     if (h_info != 0) {
-        throw std::runtime_error("hegvd failed: info=" + std::to_string(h_info)
-                                 + ", n=" + std::to_string(n));
+        const std::string msg = evd_errmsg("cusolverDnZhegvd (complex<double>)", h_info, n);
+        throw std::runtime_error(msg);
     }
 }
 

@@ -345,7 +345,7 @@ void ElecState::cal_converged()
  * @param type: 2 means Kohn-Sham functional;
  */
 void ElecState::cal_energies(const int type,
-                             const bool imp_sol,
+                             const int imp_sol,
                              const bool sc_mag_switch,
                              const int dft_plus_u,
                              const std::string& assume_isolated)
@@ -356,20 +356,37 @@ void ElecState::cal_energies(const int type,
     //! energy from E-field
     this->f_en.efield = get_etot_efield();
 
+    // Refresh both scalar-field terms at the current electronic and ionic state.
+    this->f_en.td_elec = 0.0;
+    this->f_en.td_ion = 0.0;
+    if (this->pot != nullptr && this->pot->td_field_manager() != nullptr)
+    {
+        this->pot->td_field_energy(*this->charge, &this->f_en.td_elec, &this->f_en.td_ion);
+    }
+
     //! energy from gate-field
     this->f_en.gatefield = get_etot_gatefield();
 
     //! energy from implicit solvation model
-    if (imp_sol)
+    if (imp_sol == 1)
     {
         this->f_en.esol_el = get_solvent_model_Ael();
         this->f_en.esol_cav = get_solvent_model_Acav();
     }
-
-    //! spin constrained energy
-    if (sc_mag_switch)
+    else if (imp_sol == 2)
     {
-        this->f_en.escon = get_spin_constrain_energy();
+        this->pot->sum_sol_energy(this->f_en.esol_el, this->f_en.esol_cav);
+    }
+    else
+    {
+        this->f_en.esol_el = 0.0;
+        this->f_en.esol_cav = 0.0;
+    }
+
+    // The solver supplies the constraint energy before energy convergence and mixing.
+    if (!sc_mag_switch)
+    {
+        this->f_en.escon = 0.0;
     }
 
     // energy from DFT+U

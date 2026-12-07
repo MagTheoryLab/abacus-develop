@@ -13,12 +13,17 @@ reviews:
       instructions: |
         Apply the ABACUS agent governance rules before general style feedback.
         Focus on newly introduced GlobalV/GlobalC/PARAM dependencies, default
-        parameters in headers, module placement, CMakeLists.txt linkage, C++11
-        compatibility, and focused tests for behavior changes.
+        parameters in headers, `auto` type deduction in C++ declarations,
+        module placement, CMakeLists.txt linkage, C++11 compatibility, and
+        focused tests for behavior changes.
         During the legacy global-state migration period, treat a net increase in
         GlobalV/GlobalC/PARAM code references as blocking, and treat
         migration-neutral added usage as reviewer-visible warnings requiring
         reason, scope, risk, and cleanup rationale.
+        For new or modified unit tests, check that a `unittests/test_<name>.cpp`
+        file is named after the source file it actually exercises; the
+        governance checker only enforces the directory layout and the `test_`
+        prefix.
     - path: "source/source_io/module_parameter/**"
       instructions: |
         Treat INPUT parameter metadata, parsing, defaults, descriptions, and
@@ -46,6 +51,7 @@ knowledge_base:
     enabled: true
     filePatterns:
       - "AGENTS.md"
+      - "**/AGENTS.md"
       - "docs/developers_guide/agent_governance.md"
       - ".github/copilot-instructions.md"
       - ".github/instructions/*.instructions.md"

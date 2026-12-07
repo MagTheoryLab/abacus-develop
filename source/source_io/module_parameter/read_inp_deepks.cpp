@@ -29,28 +29,30 @@ void ReadInput::item_deepks()
     }
     {
         Input_Item item("deepks_out_freq_elec");
-        item.annotation = ">0 frequency of electronic iteration to output descriptors and labels for deepks.";
+        item.domain.set_rule("value>=0");
+        item.domain.add_requirement("deepks_out_freq_elec>0", "deepks_out_labels>0");
+        item.annotation = "electronic-step interval for DeePKS labels; 0 disables periodic output";
         item.category = "DeePKS";
         item.type = "Integer";
-        item.description = "When deepks_out_freq_elec is greater than 0, print labels and descriptors for DeePKS in OUT.${suffix}/DeePKS_Labels_Elec per deepks_out_freq_elec electronic iterations, with suffix _e* to distinguish different steps. Often used with deepks_out_labels equals 1.";
+        item.description =
+            "Requires deepks_out_labels>0 when enabled. 0 disables periodic electronic-step output. "
+            "A positive value additionally saves the first electronic "
+            "state and every deepks_out_freq_elec steps. Applies to both direct and gradient labels. "
+            "Intermediate states contain electronic quantities and their "
+            "precalculation operators. If convergence occurs on a scheduled output step, that state is written "
+            "only as final labels, without an additional intermediate-state output. "
+            "Converged SCF states produce final labels; an unconverged final state is saved "
+            "with the _efinal suffix. Force and stress labels follow the corresponding postprocessing calculations "
+            "when enabled, including unconverged SCF runs.";
         item.default_value = "0";
         item.unit = "";
         item.set_availability("basis_type==lcao");
         read_sync_int(input.deepks_out_freq_elec);
-        item.check_value = [](const Input_Item& item, const Parameter& para) {
-            if (para.input.deepks_out_freq_elec < 0)
-            {
-                ModuleBase::WARNING_QUIT("ReadInput", "deepks_out_freq_elec must not be negative");
-            }
-            if (para.input.deepks_out_freq_elec > 0 && para.input.deepks_out_base == "none")
-            {
-                ModuleBase::WARNING_QUIT("ReadInput", "to use deepks_out_freq_elec, please set deepks_out_base ");
-            }            
-        };
         this->add_item(item);
     }
     {
         Input_Item item("deepks_out_base");
+        item.domain.add_requirement("deepks_out_base!=none", "deepks_out_labels>0 and deepks_bandgap==0");
         item.annotation = "base functional for output files, with dft_functional as target functional";
         item.category = "DeePKS";
         item.type = "String";
@@ -59,16 +61,6 @@ void ReadInput::item_deepks()
         item.unit = "";
         item.set_availability("basis_type==lcao and deepks_out_freq_elec>0");
         read_sync_string(input.deepks_out_base);
-        item.check_value = [](const Input_Item& item, const Parameter& para) {
-            if (para.input.deepks_out_base != "none" && para.input.deepks_out_labels == 0)
-            {
-                ModuleBase::WARNING_QUIT("ReadInput", "to use deepks_out_base, please set deepks_out_labels > 0 ");
-            }
-            if (para.input.deepks_out_base != "none" && para.input.deepks_bandgap > 0 )
-            {
-                ModuleBase::WARNING_QUIT("ReadInput", "outputting bandgap labels during electronic steps is not implemented yet ");
-            }
-        };
         this->add_item(item);
     }
     {
@@ -82,7 +74,8 @@ void ReadInput::item_deepks()
         item.unit = "";
         item.set_availability("basis_type==lcao");
         read_sync_bool(input.deepks_scf);
-        item.check_value = [](const Input_Item& item, const Parameter& para) {
+        item.check_value = [](const Input_Item &item, const Parameter &para)
+        {
 #ifndef __MLALGO
             if (para.input.deepks_scf || para.input.deepks_out_labels || para.input.deepks_bandgap
                 || para.input.deepks_v_delta)
@@ -94,6 +87,46 @@ void ReadInput::item_deepks()
             // {
             //     ModuleBase::WARNING_QUIT("Input_conv", "deepks_out_labels = 1 requires deepks_scf = 1");
             // }
+        };
+        this->add_item(item);
+    }
+    {
+        Input_Item item("deepks_grad");
+        item.annotation = "output descriptor-gradient label intermediates for DeePKS training";
+        item.category = "DeePKS";
+        item.type = "Boolean";
+        item.description =
+            "Output descriptor-gradient intermediates for training: gevdm, the real-space Hamiltonian Gram matrix, and "
+            "base/tot Hamiltonian projections at the same density. Force and virial operators and Gram matrices are "
+            "included when cal_force and cal_stress are enabled. ABACUS does not form differences between separate "
+            "calculations. Requires deepks_out_labels=1, nspin=1, eigenvalue descriptors and deepks_v_delta=0. "
+            "Inactive with deepks_out_labels=0.";
+        item.default_value = "False";
+        item.unit = "";
+        item.set_availability("basis_type==lcao");
+        read_sync_bool(input.deepks_grad);
+        item.check_value = [](const Input_Item &item, const Parameter &para)
+        {
+            if (para.input.deepks_out_labels == 0)
+            {
+                return;
+            }
+            if (para.input.deepks_grad && para.input.nspin != 1)
+            {
+                ModuleBase::WARNING_QUIT("ReadInput", "deepks_grad currently supports nspin 1 only");
+            }
+            if (para.input.deepks_grad && para.input.deepks_out_labels != 1)
+            {
+                ModuleBase::WARNING_QUIT("ReadInput", "deepks_grad requires deepks_out_labels 1");
+            }
+            if (para.input.deepks_grad && para.input.deepks_bandgap != 0)
+            {
+                ModuleBase::WARNING_QUIT("ReadInput", "deepks_bandgap is not supported with deepks_grad");
+            }
+            if (para.input.deepks_grad && para.input.deepks_equiv)
+            {
+                ModuleBase::WARNING_QUIT("ReadInput", "deepks_grad requires eigenvalue descriptors, not deepks_equiv");
+            }
         };
         this->add_item(item);
     }
@@ -179,6 +212,7 @@ void ReadInput::item_deepks()
     }
     {
         Input_Item item("bessel_descriptor_rcut");
+        item.domain.set_rule("value>=0");
         item.annotation = "radial cutoff for spherical bessel functions(a.u.)";
         item.category = "DeePKS";
         item.type = "Real";
@@ -187,12 +221,6 @@ void ReadInput::item_deepks()
         item.unit = "Bohr";
         item.set_availability("calculation==gen_bessel");
         read_sync_double(input.bessel_descriptor_rcut);
-        item.check_value = [](const Input_Item& item, const Parameter& para) {
-            if (para.input.bessel_descriptor_rcut < 0)
-            {
-                ModuleBase::WARNING_QUIT("ReadInput", "bessel_descriptor_rcut must >= 0");
-            }
-        };
         this->add_item(item);
     }
     {
@@ -221,6 +249,7 @@ void ReadInput::item_deepks()
     }
     {
         Input_Item item("deepks_bandgap");
+        item.domain.set_choices({"0", "1", "2", "3"});
         item.annotation = ">0 for bandgap label";
         item.category = "DeePKS";
         item.type = "Integer";
@@ -233,12 +262,6 @@ void ReadInput::item_deepks()
         item.unit = "";
         item.set_availability("basis_type==lcao and deepks_scf==true");
         read_sync_int(input.deepks_bandgap);
-        item.check_value = [](const Input_Item& item, const Parameter& para) {
-            if (para.input.deepks_bandgap < 0 || para.input.deepks_bandgap > 3)
-            {
-                ModuleBase::WARNING_QUIT("ReadInput", "deepks_bandgap must be integer in [0, 3]");
-            }
-        };
         this->add_item(item);
     }
     {
@@ -284,29 +307,40 @@ void ReadInput::item_deepks()
     }
     {
         Input_Item item("deepks_v_delta");
+        item.domain.set_choices({"-2", "-1", "0", "1", "2"});
         item.annotation = "!=0 for v_delta/v_delta_R label. when output, 1 for vdpre, 2 for phialpha and grad_evdm (can save memory )"
                           " -1 for vdrpre, -2 for phialpha_r and gevdm (can save memory)";
         item.category = "DeePKS";
         item.type = "Integer";
-        item.description = R"(Include V_delta/V_delta_R (Hamiltonian in k/real space) label for DeePKS training. When deepks_out_labels is true and deepks_v_delta > 0 (k space), ABACUS will output deepks_hbase.npy, deepks_vdelta.npy and deepks_htot.npy(htot=hbase+vdelta). When deepks_out_labels is true and deepks_v_delta < 0 (real space), ABACUS will output deepks_hrtot.csr, deepks_hrdelta.csr. Some more files output for different settings. NOTICE: To match the unit Normally used in DeePKS, the unit of Hamiltonian in k space is Hartree. However, currently in R space the unit is still Ry.
+        item.description =
+            R"(Include V_delta/V_delta_R (Hamiltonian in k/real space) label for DeePKS training. When deepks_out_labels is true and deepks_v_delta > 0 (k space), ABACUS will output deepks_hbase.npy, deepks_vdelta.npy and deepks_htot.npy(htot=hbase+vdelta). When deepks_out_labels is true and deepks_v_delta < 0 (real space), ABACUS will output deepks_hrtot.csr, deepks_hrdelta.csr. Some more files output for different settings. NOTICE: To match the unit Normally used in DeePKS, the unit of Hamiltonian in k space is Hartree. However, currently in R space the unit is still Ry.
 * deepks_v_delta = 1: deepks_vdpre.npy, which is used to calculate V_delta during DeePKS training.
 * deepks_v_delta = 2: deepks_phialpha.npy and deepks_gevdm.npy, which can be used to calculate deepks_vdpre.npy. A recommanded method for memory saving.
 * deepks_v_delta = -1: deepks_vdrpre.npy, which is used to calculate V_delta_R during DeePKS training.
-* deepks_v_delta = -2: deepks_phialpha_r.npy and deepks_gevdm.npy, which can be used to calculate deepks_vdrpre.npy. A recommanded method for memory saving.)";
+* deepks_v_delta = -2: deepks_phialpha_r.npy and deepks_gevdm.npy, which can be used to calculate deepks_vdrpre.npy. A recommanded method for memory saving.
+
+This parameter selects direct labels only. Leave it at 0 when deepks_grad is true; real-space Hamiltonian gradient intermediates are then selected automatically.)";
         item.default_value = "0";
         item.unit = "";
         item.set_availability("basis_type==lcao");
         read_sync_int(input.deepks_v_delta);
-        item.check_value = [](const Input_Item& item, const Parameter& para) {
+        item.check_value = [](const Input_Item &item, const Parameter &para)
+        {
             if (para.input.deepks_v_delta < -2 || para.input.deepks_v_delta > 2)
             {
                 ModuleBase::WARNING_QUIT("ReadInput", "deepks_v_delta must be integer in [-2, 2]");
+            }
+            if (para.input.deepks_out_labels == 1 && para.input.deepks_grad && para.input.deepks_v_delta != 0)
+            {
+                ModuleBase::WARNING_QUIT(
+                    "ReadInput", "deepks_v_delta selects direct labels only; use 0 with deepks_grad");
             }
         };
         this->add_item(item);
     }
     {
         Input_Item item("deepks_out_unittest");
+        item.add_choice_requirement({"true"}, "deepks_out_labels==1 and deepks_scf==true");
         item.annotation = "if set 1, prints intermediate quantities that shall "
                           "be used for making unit test";
         item.category = "DeePKS";
@@ -317,13 +351,6 @@ void ReadInput::item_deepks()
         item.default_value = "False";
         item.unit = "";
         read_sync_bool(input.deepks_out_unittest);
-        item.reset_value = [](const Input_Item& item, Parameter& para) {
-            if (para.input.deepks_out_unittest)
-            {
-                para.input.deepks_out_labels = 1;
-                para.input.deepks_scf = true;
-            }
-        };
         item.check_value = [](const Input_Item& item, const Parameter& para) {
             if (para.input.deepks_out_unittest)
             {

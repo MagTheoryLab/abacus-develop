@@ -54,7 +54,7 @@ inline void cal_coeff_lambda(const std::vector<double>& current_lambda, std::vec
 inline void cal_coeff_lambda(const std::vector<double>& current_lambda, std::vector<std::complex<double>>& coefficients)
 {
     const ModuleBase::Vector3<double> lambda(current_lambda[0], current_lambda[1], current_lambda[2]);
-    const auto spinor = spinconstrain::pauli_vector_to_spinor(lambda);
+    const std::array<std::complex<double>, 4> spinor = spinconstrain::pauli_vector_to_spinor(lambda);
     for (int is = 0; is < 4; ++is)
     {
         coefficients[is] = spinor[is];
@@ -85,12 +85,12 @@ void hamilt::DeltaSpin<hamilt::OperatorLCAO<TK, TR>>::contributeHR()
     // calculate Hpre^I = \sum_{lm}<phi_mu|alpha^I_{lm}><alpha^I_{lm}|phi_{nu,R}>
     if(!this->initialized)
     {
-        auto& constrain = sc.get_constrain();
+        const std::vector<ModuleBase::Vector3<int>>& constrain = sc.get_constrain();
         this->cal_constraint_atom_list(constrain);
         this->cal_pre_HR();
         this->initialized = true;
     }
-    auto& lambda = sc.get_sc_lambda();
+    const std::vector<ModuleBase::Vector3<double>>& lambda = sc.get_sc_lambda();
     
     for(int iat=0;iat<this->ucell->nat;iat++)
     {
@@ -236,7 +236,7 @@ void hamilt::DeltaSpin<hamilt::OperatorLCAO<TK, TR>>::cal_pre_HR()
             continue;
         }
         
-        auto tau0 = ucell->get_tau(iat);
+        ModuleBase::Vector3<double> tau0 = ucell->get_tau(iat);
         int T0, I0;
         this->ucell->iat2iait(iat, &I0, &T0);
 
@@ -307,8 +307,8 @@ void hamilt::DeltaSpin<hamilt::OperatorLCAO<TK, TR>>::cal_pre_HR()
             const Atom* atom1 = &ucell->atoms[T1];
             const ModuleBase::Vector3<double>& tau1 = adjs.adjacent_tau[ad];
 
-            auto all_indexes = paraV->get_indexes_row(iat1);
-            auto col_indexes = paraV->get_indexes_col(iat1);
+            std::vector<int> all_indexes = paraV->get_indexes_row(iat1);
+            std::vector<int> col_indexes = paraV->get_indexes_col(iat1);
             // insert col_indexes into all_indexes to get universal set with no repeat elements
             all_indexes.insert(all_indexes.end(), col_indexes.begin(), col_indexes.end());
             std::sort(all_indexes.begin(), all_indexes.end());
@@ -571,7 +571,7 @@ std::vector<std::complex<double>> hamilt::DeltaSpin<hamilt::OperatorLCAO<TK, TR>
             {
                 const int iw = orbital_start[neighbor.iat_adj] + orbital.first;
                 // The row/column intersection contributes each overlap once.
-                if (this->paraV->global2local_row(iw) >= 0 && this->paraV->global2local_col(iw) >= 0)
+                if (this->paraV->para_2d().irloc(iw) >= 0 && this->paraV->para_2d().icloc(iw) >= 0)
                 {
                     const int first = iw / 2 * projectors + offset;
                     for (int ip = 0; ip < orbital.second.size(); ++ip)
@@ -617,7 +617,7 @@ spinconstrain::RitzProjectorGeometry hamilt::DeltaSpin<hamilt::OperatorLCAO<TK, 
             for (const auto& orbital : near.nlm)
             {
                 const int iw = orbital_start[near.iat_adj] + orbital.first;
-                if (this->paraV->global2local_row(iw) >= 0 && this->paraV->global2local_col(iw) >= 0)
+                if (this->paraV->para_2d().irloc(iw) >= 0 && this->paraV->para_2d().icloc(iw) >= 0)
                 {
                     const int offset = begin + orbital.first / 2 * projectors;
                     std::copy(orbital.second.begin(), orbital.second.end(), geometry.factors.begin() + offset);
@@ -680,7 +680,7 @@ void hamilt::DeltaSpin<hamilt::OperatorLCAO<TK, TR>>::cal_PI_sub(
     const int nat = this->ucell->nat;
     PI_sub.resize(nat);
 
-    const int nrow_local = this->paraV->get_row_size();   // local rows of C_k
+    const int nrow_local = this->paraV->para_2d().nrloc();   // local rows of C_k
     const int ncol_local = this->paraV->ncol_bands;        // local band columns of C_k
     const int lda = nrow_local;  // leading dimension (column-major for ScaLAPACK)
 
@@ -697,7 +697,7 @@ void hamilt::DeltaSpin<hamilt::OperatorLCAO<TK, TR>>::cal_PI_sub(
         // We accumulate local contributions, then MPI_Allreduce
         std::vector<std::complex<double>> D_I(r * nbands_global, {0.0, 0.0});
 
-        for (const auto& bi_ad : this->B_I_data[iat])
+        for (const BI_AdjacentData& bi_ad : this->B_I_data[iat])
         {
             // Phase factor: exp(i * 2pi * k · R)
             const double arg = 2.0 * M_PI * (kvec_d.x * bi_ad.R_index.x
@@ -705,12 +705,12 @@ void hamilt::DeltaSpin<hamilt::OperatorLCAO<TK, TR>>::cal_PI_sub(
                                             + kvec_d.z * bi_ad.R_index.z);
             const std::complex<double> phase(cos(arg), sin(arg));
 
-            for (const auto& nlm_pair : bi_ad.nlm)
+            for (const std::pair<const int, std::vector<double>>& nlm_pair : bi_ad.nlm)
             {
                 const int iw_global = nlm_pair.first;
                 const std::vector<double>& nlm_vec = nlm_pair.second;
                 // Check if this global orbital index is in our local rows
-                const int iw_local = this->paraV->global2local_row(iw_global);
+                const int iw_local = this->paraV->para_2d().irloc(iw_global);
                 if (iw_local < 0) { continue;
                 }
 
@@ -719,7 +719,7 @@ void hamilt::DeltaSpin<hamilt::OperatorLCAO<TK, TR>>::cal_PI_sub(
                 // C_k is column-major: C_k[irow, icol] = psi_k[irow + icol * lda]
                 for (int jb_local = 0; jb_local < ncol_local; jb_local++)
                 {
-                    const int jb_global = this->paraV->local2global_col(jb_local);
+                    const int jb_global = this->paraV->para_2d().icglb(jb_local);
                     const std::complex<double> c_val = phase * psi_k[iw_local + jb_local * lda];
                     for (int lm = 0; lm < r; lm++)
                     {
@@ -732,7 +732,7 @@ void hamilt::DeltaSpin<hamilt::OperatorLCAO<TK, TR>>::cal_PI_sub(
         // MPI_Allreduce to sum D_I across all processes
 #ifdef __MPI
         MPI_Allreduce(MPI_IN_PLACE, D_I.data(), 2 * r * nbands_global,
-                      MPI_DOUBLE, MPI_SUM, this->paraV->comm());
+                      MPI_DOUBLE, MPI_SUM, this->paraV->para_2d().comm());
 #endif
 
         // Compute P_I_sub = D_I^dag D_I (nbands × nbands Hermitian matrix)

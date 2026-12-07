@@ -21,35 +21,33 @@ struct OccmatOutputCfg
     /// to avoid touching an empty l_channel vector. This honours the
     /// documented contract that out_occ_mat only takes effect for DFT+U.
     int dft_plus_u;
+    /// Output layout mode (INPUT parameter out_app_flag). When it equals 2,
+    /// occupation-matrix files are placed in the OCC/ sub-directory of the
+    /// OUT directory; otherwise they stay in the OUT directory itself.
+    int out_app_flag;
 };
 
-/// Text format used by write_occup_m().
-enum OccmatTextFormat
+/// Electronic-step metadata recorded in an occupation-matrix snapshot.
+struct OccmatStepInfo
 {
-    OCMAT_FMT_LEGACY,   ///< legacy diagnostic layout; not accepted on input
-    OCMAT_FMT_READABLE  ///< compact human-readable layout for snapshot files
+    int istep;
+    int iter;
+    double scf_thr;
+    double drho;
 };
 
 /// Storage layout of the real (2l+1)*npol matrix when nspin == 4.
 enum OccmatSocLayout
 {
     /// 4 contiguous Pauli-component blocks [charge, sigma_x, sigma_y, sigma_z],
-    /// each (2l+1)x(2l+1); used by PW and the new LCAO method (dft_plus_u=1)
+    /// each (2l+1)x(2l+1); used by PW and LCAO dft_plus_u=1
     SOC_LAYOUT_PAULI,
     /// real symmetric matrix in spin basis (m + spin-polarization index);
-    /// imaginary parts are not stored; used by legacy LCAO (dft_plus_u=2)
+    /// imaginary parts are not stored; used by LCAO dft_plus_u=2
     SOC_LAYOUT_SPIN_BASIS_REAL
 };
 
-/// Match IO to the occupation kernel selected by the LCAO DFT+U method.
-inline OccmatSocLayout lcao_soc_layout(const int dft_plus_u)
-{
-    if (dft_plus_u == 1)
-    {
-        return SOC_LAYOUT_PAULI;
-    }
-    return SOC_LAYOUT_SPIN_BASIS_REAL;
-}
+OccmatSocLayout lcao_soc_layout(int dft_plus_u);
 
 } // namespace DFTU_BASE
 

@@ -46,7 +46,7 @@ void DeePKS_domain::cal_v_delta_precalc(const int nlocal,
     torch::Tensor v_delta_pdm = torch::zeros(
         {nks, nlocal, nlocal, deepks_param.inlmax, (2 * deepks_param.lmaxd + 1), (2 * deepks_param.lmaxd + 1)},
         torch::dtype(dtype));
-    auto accessor = v_delta_pdm.accessor<TK_tensor, 6>();
+    at::TensorAccessor<TK_tensor, 6> accessor = v_delta_pdm.accessor<TK_tensor, 6>();
 
     DeePKS_domain::iterate_ad2(
         ucell,
@@ -77,7 +77,7 @@ void DeePKS_domain::cal_v_delta_precalc(const int nlocal,
             for (int iw1 = 0; iw1 < nw1_tot; ++iw1)
             {
                 const int iw1_all = start1 + iw1; // this is \mu
-                const int iw1_local = pv.global2local_row(iw1_all);
+                const int iw1_local = pv.para_2d().irloc(iw1_all);
                 if (iw1_local < 0)
                 {
                     continue;
@@ -85,7 +85,7 @@ void DeePKS_domain::cal_v_delta_precalc(const int nlocal,
                 for (int iw2 = 0; iw2 < nw2_tot; ++iw2)
                 {
                     const int iw2_all = start2 + iw2; // this is \nu
-                    const int iw2_local = pv.global2local_col(iw2_all);
+                    const int iw2_local = pv.para_2d().icloc(iw2_all);
                     if (iw2_local < 0)
                     {
                         continue;
@@ -191,7 +191,7 @@ void DeePKS_domain::prepare_phialpha(const int nlocal,
     int nlmax = deepks_param.inlmax / nat;
     int mmax = 2 * deepks_param.lmaxd + 1;
     phialpha_out = torch::zeros({nat, nlmax, nks, nlocal, mmax}, dtype);
-    auto accessor = phialpha_out.accessor<TK_tensor, 5>();
+    at::TensorAccessor<TK_tensor, 5> accessor = phialpha_out.accessor<TK_tensor, 5>();
 
     DeePKS_domain::iterate_ad1(
         ucell,
@@ -215,8 +215,8 @@ void DeePKS_domain::prepare_phialpha(const int nlocal,
             for (int iw1 = 0; iw1 < nw_tot; ++iw1)
             {
                 const int iw1_all = start + iw1;
-                const int iw1_local = pv.global2local_row(iw1_all);
-                const int iw2_local = pv.global2local_col(iw1_all);
+                const int iw1_local = pv.para_2d().irloc(iw1_all);
+                const int iw2_local = pv.para_2d().icloc(iw1_all);
                 if (iw1_local < 0 || iw2_local < 0)
                 {
                     continue;

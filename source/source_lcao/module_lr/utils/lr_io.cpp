@@ -317,11 +317,12 @@ void read_librpa_eigenvectors(psi::Psi<TK>& wfc_ks,
         wfc_ks.fix_k(iks);
 #ifdef __MPI
         MPI_Bcast(wfc_ks_global.get_pointer(), nbands * nbasis, LR_Util::MPIType<TK>::value(), 0, MPI_COMM_WORLD);
-        Parallel_2D pv_glb;
-        pv_glb.set(nbasis, nbands, std::max(nbasis, nbands), pmat.blacs_ctxt);
-        Cpxgemr2d(nbasis, nbands, wfc_ks_global.get_pointer(), 1, 1, pv_glb.desc,
+        Parallel_Blkcyclic pv_glb;
+        pv_glb.set(nbasis, nbands, std::max(nbasis, nbands), pmat.para_2d().ictxt());
+        Cpxgemr2d(nbasis, nbands, wfc_ks_global.get_pointer(), 1, 1,
+                    const_cast<int*>(pv_glb.desc()),
                     wfc_ks.get_pointer(), 1, 1, const_cast<int*>(pmat.desc_wfc)/*nbasis×nbands*/,
-                    pv_glb.blacs_ctxt);
+                    pv_glb.ictxt());
 #else
         BlasConnector::copy(nbands*nbasis, wfc_ks_global.get_pointer(), 1, wfc_ks.get_pointer(), 1);
 #endif
@@ -417,11 +418,12 @@ void read_librpa_eigenvectors_from_band_files(psi::Psi<TK>& wfc_ks,
         wfc_ks.fix_k(iks);
 #ifdef __MPI
         MPI_Bcast(wfc_ks_global.get_pointer(), nbands * nbasis, LR_Util::MPIType<TK>::value(), 0, MPI_COMM_WORLD);
-        Parallel_2D pv_glb;
-        pv_glb.set(nbasis, nbands, std::max(nbasis, nbands), pmat.blacs_ctxt);
-        Cpxgemr2d(nbasis, nbands, wfc_ks_global.get_pointer(), 1, 1, pv_glb.desc,
+        Parallel_Blkcyclic pv_glb;
+        pv_glb.set(nbasis, nbands, std::max(nbasis, nbands), pmat.para_2d().ictxt());
+        Cpxgemr2d(nbasis, nbands, wfc_ks_global.get_pointer(), 1, 1,
+                    const_cast<int*>(pv_glb.desc()),
                     wfc_ks.get_pointer(), 1, 1, const_cast<int*>(pmat.desc_wfc)/*nbasis×nbands*/,
-                    pv_glb.blacs_ctxt);
+                    pv_glb.ictxt());
 #else
         BlasConnector::copy(nbands*nbasis, wfc_ks_global.get_pointer(), 1, wfc_ks.get_pointer(), 1);
 #endif
@@ -631,7 +633,7 @@ TLRI<TVs> read_coulomb_mat_general_k(const std::string& in_dir, const TLRI<TCs>&
                 if (ifs.peek() == EOF) { break; }
                 int ik = ik_readin - 1;
                 if (Vq_tmp[ik].empty()) { Vq_tmp[ik].resize(nabf * nabf, 0.0); }
-                auto& Vq_tmp_k = Vq_tmp.at(ik);
+                std::vector<std::complex<double>>& Vq_tmp_k = Vq_tmp.at(ik);
                 for (int i = istart - 1;i < iend;++i)
                 {
                     for (int j = jstart - 1;j < jend;++j)
@@ -797,7 +799,7 @@ TLRI<Tdata> read_Ws(const TLRI<TVs>& Vs, const std::vector<TC>& Rlist)
                                      + " do not match the auxiliary basis size");
         }
 
-        const auto R_iter = std::find(Rlist.begin(), Rlist.end(), R);
+        const std::vector<std::array<int, 3>>::const_iterator R_iter = std::find(Rlist.begin(), Rlist.end(), R);
         if(R_iter == Rlist.end())
         {
             throw std::runtime_error("R coordinates in " + filename + " are not in Rlist");

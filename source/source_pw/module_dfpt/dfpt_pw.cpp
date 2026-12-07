@@ -15,7 +15,7 @@
 #include "source_base/timer.h"
 #include "source_base/tool_title.h"
 #include "source_cell/qlist.h"
-#include "source_pw/module_pwdft/stru_fac.h"
+#include "source_cell/stru_fac.h"
 
 #include <algorithm>
 #include <cmath>
@@ -30,86 +30,43 @@
 namespace ModuleDFPT
 {
 
-DFPT_PW::Impl::Impl()
-{
-}
+DFPT_PW::Impl::Impl() {}
 
-DFPT_PW::Impl::~Impl()
-{
-}
+DFPT_PW::Impl::~Impl() {}
 
-bool DFPT_PW::Impl::wired() const
-{
-    return pw_rho_ != nullptr && pw_wfc_ != nullptr;
-}
+bool DFPT_PW::Impl::wired() const { return pw_rho_ != nullptr && pw_wfc_ != nullptr; }
 
-DFPT_PW::DFPT_PW() : pimpl_(std::unique_ptr<Impl>(new Impl()))
-{
-}
+DFPT_PW::DFPT_PW() : pimpl_(std::unique_ptr<Impl>(new Impl())) {}
 
-DFPT_PW::~DFPT_PW()
-{
-}
+DFPT_PW::~DFPT_PW() {}
 
-bool DFPT_PW::get_with_u() const
-{
-    return pimpl_->data_.with_u();
-}
+bool DFPT_PW::get_with_u() const { return pimpl_->data_.with_u(); }
 
-bool DFPT_PW::get_u_active() const
-{
-    return pimpl_->data_.u_active();
-}
+bool DFPT_PW::get_u_active() const { return pimpl_->data_.u_active(); }
 
-int DFPT_PW::get_nq() const
-{
-    return pimpl_->qlist_.get_nq();
-}
+int DFPT_PW::get_nq() const { return pimpl_->qlist_.get_nq(); }
 
-ModuleBase::Vector3<double> DFPT_PW::get_qvec(int q_idx) const
-{
-    return pimpl_->data_.get_qvec(q_idx);
-}
+const DFPT_PW_Data &DFPT_PW::get_data() const { return pimpl_->data_; }
 
-std::vector<double> DFPT_PW::get_phonon_freq(int q_idx) const
-{
-    return pimpl_->data_.get_phon_freq(q_idx);
-}
+int DFPT_PW::get_myrank() const { return pimpl_->myrank_; }
 
-std::vector<double> DFPT_PW::get_phon_freq_loto() const
-{
-    return pimpl_->data_.get_phon_freq_loto();
-}
+ModuleBase::Vector3<double> DFPT_PW::get_qvec(int q_idx) const { return pimpl_->data_.get_qvec(q_idx); }
 
-ModuleBase::Vector3<double> DFPT_PW::get_loto_dir() const
-{
-    return pimpl_->data_.get_loto_dir();
-}
+std::vector<double> DFPT_PW::get_phonon_freq(int q_idx) const { return pimpl_->data_.get_phon_freq(q_idx); }
 
-std::string DFPT_PW::format_q_report(int q_idx) const
-{
-    return pimpl_->phon_.format_q_report(q_idx, pimpl_->data_);
-}
+std::vector<double> DFPT_PW::get_phon_freq_loto() const { return pimpl_->data_.get_phon_freq_loto(); }
 
-std::string DFPT_PW::format_loto_report() const
-{
-    return pimpl_->phon_.format_loto_report(pimpl_->data_);
-}
+ModuleBase::Vector3<double> DFPT_PW::get_loto_dir() const { return pimpl_->data_.get_loto_dir(); }
 
-ModuleBase::matrix DFPT_PW::get_dielectric_tensor() const
-{
-    return pimpl_->data_.get_dielectric();
-}
+std::string DFPT_PW::format_q_report(int q_idx) const { return pimpl_->phon_.format_q_report(q_idx, pimpl_->data_); }
 
-ModuleBase::matrix DFPT_PW::get_born_charges(int atom_idx) const
-{
-    return pimpl_->data_.get_born(atom_idx);
-}
+std::string DFPT_PW::format_loto_report() const { return pimpl_->phon_.format_loto_report(pimpl_->data_); }
 
-void DFPT_PW::set_qfile(const std::string& filename)
-{
-    pimpl_->qfile_ = filename;
-}
+ModuleBase::matrix DFPT_PW::get_dielectric_tensor() const { return pimpl_->data_.get_dielectric(); }
+
+ModuleBase::matrix DFPT_PW::get_born_charges(int atom_idx) const { return pimpl_->data_.get_born(atom_idx); }
+
+void DFPT_PW::set_qfile(const std::string &filename) { pimpl_->qfile_ = filename; }
 
 void DFPT_PW::set_qmesh(int nqx, int nqy, int nqz)
 {
@@ -130,6 +87,10 @@ void DFPT_PW::set_max_iter(int max_iter)
     pimpl_->data_.set_max_iter(max_iter);
 }
 
+void DFPT_PW::set_lin_conv_thr(double thr) { pimpl_->data_.set_lin_conv_thr(thr); }
+
+void DFPT_PW::set_lin_max_iter(int max_iter) { pimpl_->data_.set_lin_max_iter(max_iter); }
+
 void DFPT_PW::set_mix_beta(double beta)
 {
     if (beta > 0.0 && beta <= 1.0)
@@ -138,19 +99,43 @@ void DFPT_PW::set_mix_beta(double beta)
     }
 }
 
-void DFPT_PW::set_compute_q0(bool flag)
+void DFPT_PW::set_asr(const std::string &asr_type)
 {
-    pimpl_->data_.set_compute_q0(flag);
+    if (asr_type == "no" || asr_type == "simple" || asr_type == "crystal")
+    {
+        pimpl_->asr_type_ = asr_type;
+    }
 }
 
-void DFPT_PW::set_loto(bool flag)
+void DFPT_PW::set_mix_type(const std::string &mix_type)
 {
-    pimpl_->data_.set_loto(flag);
+    if (mix_type == "rho_plain" || mix_type == "rho_kerker" || mix_type == "rho_broyden" || mix_type == "v_sc_plain" ||
+        mix_type == "v_sc_broyden")
+    {
+        pimpl_->mix_type_ = mix_type;
+    }
 }
 
-void DFPT_PW::set_loto_dir(const ModuleBase::Vector3<double>& dir)
+void DFPT_PW::set_kerker_a2(double a2)
 {
-    pimpl_->data_.set_loto_dir(dir);
+    if (a2 > 0.0)
+    {
+        pimpl_->kerker_a2_ = a2;
+    }
 }
+
+void DFPT_PW::set_broyden_ndim(int ndim)
+{
+    if (ndim >= 1)
+    {
+        pimpl_->broyden_ndim_ = ndim;
+    }
+}
+
+void DFPT_PW::set_compute_q0(bool flag) { pimpl_->data_.set_compute_q0(flag); }
+
+void DFPT_PW::set_loto(bool flag) { pimpl_->data_.set_loto(flag); }
+
+void DFPT_PW::set_loto_dir(const ModuleBase::Vector3<double> &dir) { pimpl_->data_.set_loto_dir(dir); }
 
 } // namespace ModuleDFPT

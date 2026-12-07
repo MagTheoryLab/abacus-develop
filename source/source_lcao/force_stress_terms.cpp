@@ -8,7 +8,6 @@
 #include "source_basis/module_nao/two_center_bundle.h"
 #include "source_estate/module_pot/efield.h"
 #include "source_estate/module_pot/gatefield.h"
-#include "source_estate/module_pot/h_tddft_pw.h"
 #include "source_hamilt/module_surchem/surchem.h"
 #include "source_hamilt/module_vdw/vdw.h"
 #include "source_io/module_parameter/parameter.h"
@@ -69,7 +68,7 @@ void cal_external_field_forces(UnitCell& ucell,
                                ModulePW::PW_Basis* rhopw,
                                const pseudopot_cell_vl& locpp,
                                LCAOForceParts& parts,
-                               const elecstate::TDFieldManager* td_field)
+                               const elecstate::Potential& potential)
 {
     //! forces from E-field
     if (PARAM.inp.efield_flag)
@@ -79,10 +78,10 @@ void cal_external_field_forces(UnitCell& ucell,
     }
 
     //! atomic forces from E-field of rt-TDDFT
-    if (td_field != nullptr)
+    if (potential.td_field_manager() != nullptr)
     {
         parts.fefield_tddft.create(ucell.nat, 3);
-        elecstate::H_TDDFT_pw::compute_force(ucell, *td_field, parts.fefield_tddft);
+        potential.td_field_force(ucell, &parts.fefield_tddft);
     }
 
     //! atomic forces from gate field
@@ -93,7 +92,7 @@ void cal_external_field_forces(UnitCell& ucell,
     }
 
     //! atomic forces from implicit solvation model
-    if (PARAM.inp.imp_sol)
+    if (PARAM.inp.imp_sol == 1)
     {
         parts.fsol.create(ucell.nat, 3);
         solvent.cal_force_sol(ucell, rhopw, locpp.vloc, PARAM.inp.nspin, parts.fsol);
@@ -110,7 +109,7 @@ void cal_vdw_fields_fs(const vdw::VdwResult* vdw_result,
                        const bool isstress,
                        LCAOForceParts& parts,
                        LCAOStressParts& sparts,
-                       const elecstate::TDFieldManager* td_field)
+                       const elecstate::Potential& potential)
 {
     //! forces and stress from vdw
     //  Peize Lin add 2014-04-04, update 2021-03-09
@@ -120,7 +119,7 @@ void cal_vdw_fields_fs(const vdw::VdwResult* vdw_result,
     //! external-field forces
     if (isforce)
     {
-        cal_external_field_forces(ucell, solvent, rhopw, locpp, parts, td_field);
+        cal_external_field_forces(ucell, solvent, rhopw, locpp, parts, potential);
     }
 }
 
@@ -128,6 +127,7 @@ template <typename T>
 void cal_exx_fs(const UnitCell& ucell,
                 const bool isforce,
                 const bool isstress,
+                const bool is_rt,
                 const Exx_Info& exx_info,
                 Exx_NAO<T>& exx_nao,
                 LCAOForceParts& parts,
@@ -140,11 +140,20 @@ void cal_exx_fs(const UnitCell& ucell,
 
     if (cal_exx)
     {
-        if (isforce || isstress)
+        if (isforce && is_rt)
+        {
+            parts.force_exx.create(ucell.nat, 3);
+            parts.force_exx.zero_out();
+            ModuleBase::WARNING("cal_exx_fs",
+                                "The returned forces lack the EXX contribution; "
+                                "RT hybrid-functional forces are not yet implemented.");
+        }
+        const bool calculate_force = isforce && !is_rt;
+        if (calculate_force || isstress)
         {
             std::cout << " >> NOTICE: calculating EXX force/stress, which may be time-consuming" << std::endl;
         }
-        if (isforce)
+        if (calculate_force)
         {
             if (real_number)
             {
@@ -335,9 +344,9 @@ void cal_deepks_fs(const UnitCell& ucell,
 }
 
 // Explicit instantiation for the two electronic types used by ABACUS.
-template void cal_exx_fs<double>(const UnitCell&, const bool, const bool, const Exx_Info&, Exx_NAO<double>&,
+template void cal_exx_fs<double>(const UnitCell&, const bool, const bool, const bool, const Exx_Info&, Exx_NAO<double>&,
                                  LCAOForceParts&, LCAOStressParts&);
-template void cal_exx_fs<std::complex<double>>(const UnitCell&, const bool, const bool, const Exx_Info&,
+template void cal_exx_fs<std::complex<double>>(const UnitCell&, const bool, const bool, const bool, const Exx_Info&,
                                                Exx_NAO<std::complex<double>>&, LCAOForceParts&, LCAOStressParts&);
 
 template void cal_dftu_fs<double>(UnitCell&, const Grid_Driver&, Parallel_Orbitals&, const LCAO_Orbitals&,

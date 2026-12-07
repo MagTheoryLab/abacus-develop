@@ -8,6 +8,7 @@
 #include "source_cell/module_symmetry/symm_rotation_k.h" // ModuleSymmetry::Symmetry_rotation_k (value member); LibRI-free
 
 #include <vector>
+#include <string>
 
 class Plus_U_Base;
 class TwoCenterIntegrator;
@@ -55,8 +56,21 @@ class DFTU_onsite<OperatorLCAO<TK, TR>> : public OperatorLCAO<TK, TR>
                 Plus_U_Base* p_dftu,
                 const int nspin_in,
                 const double onsite_radius,
+                const module_dm::DensityMatrix<TK, double>* dm_in);
+    DFTU_onsite(HS_Matrix_K<TK>* hsk_in,
+                const std::vector<ModuleBase::Vector3<double>>& kvec_d_in,
+                hamilt::HContainer<TR>* hR_in,
+                const UnitCell& ucell_in,
+                const Grid_Driver* gridD_in,
+                const TwoCenterIntegrator* intor,
+                const std::vector<double>& orb_cutoff,
+                Plus_U_Base* p_dftu,
+                int nspin_in,
+                double onsite_radius,
                 const module_dm::DensityMatrix<TK, double>* dm_in,
-                const bool use_gpu);
+                const std::string& dc,
+                double alpha,
+                bool use_gpu);
     ~DFTU_onsite();
 
     /**
@@ -77,10 +91,25 @@ class DFTU_onsite<OperatorLCAO<TK, TR>> : public OperatorLCAO<TK, TR>
   private:
     bool contribute_hr_gpu(const Parallel_Orbitals* pv, bool keep_device);
     void contribute_hr_impl(bool keep_device);
-    void finish_hr_contribution();
     const bool use_gpu_;
     void* gpu_cache_ = nullptr;
     const TR* device_hr_ = nullptr;
+    // Immutable, explicit configuration; legacy constructor selects FLL.
+    const std::string dc_;
+    const double alpha_;
+
+    bool should_restore_symmetric_dmr() const;
+
+    void ensure_symmetry_rotation(const Parallel_Orbitals& pv);
+
+    std::vector<ModuleBase::Vector3<double>> build_full_bz_kvectors(const int nspin0) const;
+
+    void contribute_from_symmetric_dmr(const Parallel_Orbitals& pv);
+
+    void contribute_hubbard_atoms(const Parallel_Orbitals& pv,
+                                  const hamilt::HContainer<double>* dmr);
+
+    void finish_spin_step();
 
     const UnitCell* ucell = nullptr;
 

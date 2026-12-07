@@ -54,6 +54,7 @@ void print_scf_iterinfo(const std::string& ks_solver,
            {"elpa", "EL"},
            {"dav", "DA"},
            {"dav_subspace", "DS"},
+           {"lobpcg", "LB"},
            {"scalapack_gvx", "GV"},
            {"cusolver", "CU"},
            {"bpcg", "BP"},
@@ -172,6 +173,7 @@ void print_etot(const Magnetism& magnet,
                 const ElecState& elec,
                 const bool converged,
                 const int& iter_in,
+                const int iter_limit,
                 const double& scf_thr,
                 const double& scf_thr_kin,
                 const double& duration,
@@ -205,7 +207,7 @@ void print_etot(const Magnetism& magnet,
     // electronic step so E_plusU can be monitored. Charge-density and
     // wavefunction output remain gated by out_freq_elec elsewhere.
     const bool print_table = (iter % inp.out_freq_elec == 0) || converged
-                             || (iter == inp.scf_nmax) || inp.dft_plus_u;
+                             || (iter == iter_limit) || inp.dft_plus_u;
     if (print_table)
     {
         int n_order = std::max(0, Occupy::gaussian_type);
@@ -303,6 +305,13 @@ void print_etot(const Magnetism& magnet,
         {
             titles.push_back("E_efield");
             energies_Ry.push_back(elecstate::Efield::etotefield);
+        }
+
+        //! Ionic energy of the time-dependent scalar field
+        if (inp.esolver_type == "tddft" && (inp.td_stype == 0 || inp.td_stype == 3))
+        {
+            titles.push_back("E_td_ion");
+            energies_Ry.push_back(elec.f_en.td_ion);
         }
 
         //! gate energy

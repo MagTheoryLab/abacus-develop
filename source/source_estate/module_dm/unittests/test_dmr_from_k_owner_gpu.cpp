@@ -42,7 +42,7 @@ void check_contraction(int nlocal, int owner_ranks)
     const int nk = 3; // A four-rank run includes a rank with no owned k point.
     const int nbands = 3;
     Parallel_Orbitals pv;
-    pv.init(nlocal, nlocal, 2, MPI_COMM_WORLD);
+    pv.para_2d().init(nlocal, nlocal, 2, MPI_COMM_WORLD, false);
     const int atom_begin[] = {0};
     pv.set_atomic_trace(atom_begin, 1, nlocal);
     std::vector<ModuleBase::Vector3<double>> kvec = {{0.13, 0.21, -0.07}, {-0.17, 0.02, 0.31}, {0.0, 0.0, 0.0}};
@@ -110,8 +110,8 @@ void check_contraction(int nlocal, int owner_ranks)
                 {
                     for (int j = 0; j < pair.get_col_size(); ++j)
                     {
-                        const int row = pv.local2global_row(i);
-                        const int col = pv.local2global_col(j);
+                        const int row = pv.para_2d().irglb(i);
+                        const int col = pv.para_2d().icglb(j);
                         const int index = i * pair.get_col_size() + j;
                         EXPECT_NEAR(std::abs(values[index] - reference(row, col, R, kvec, weights)), 0.0, 2e-13);
                         const int up = row - row % 2;

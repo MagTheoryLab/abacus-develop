@@ -16,10 +16,16 @@
 
 #include <memory>
 
+#if defined(__CUDA)
+#include "source_base/module_device/device_check.h"
+#include "source_hsolver/kernels/fixed_overlap.h"
+#include <cuda_runtime.h>
+#endif
 #ifdef __LCAO
 #include "source_estate/elecstate_lcao.h"
 #include "source_estate/module_dm/dm_from_psi.h"
 #include "source_lcao/module_operator_lcao/dspin_lcao.h"
+#include "source_lcao/rho_tau_lcao.h"
 #endif
 
 /**
@@ -71,7 +77,7 @@
  *
  * @par LCAO path:
  *   1. Update lambda in DeltaSpin operator (dspin->update_lambda())
- *   2. Solve HSolverLCAO with charge update disabled (last param = true means no charge update)
+ *   2. Solve HSolverLCAO for the density matrix without rebuilding the real-space charge
  *   3. Calculate weights from new eigenvalues
  *   4. Call cal_mi_lcao() to compute moments from density matrix
  *
@@ -94,10 +100,12 @@ void spinconstrain::SpinConstrain<std::complex<double>>::cal_mw_from_lambda(
         int i_step,
         const ModuleBase::Vector3<double>* delta_lambda,
         hsolver::HSolverLCAO<std::complex<double>>* lcao_solver,
-        hsolver::LcaoRitzReference* reference)
+        hsolver::LcaoRitzReference* reference,
+std::ostream& ofs_running)
 {
     ModuleBase::TITLE("spinconstrain::SpinConstrain", "cal_mw_from_lambda");
     ModuleBase::timer::start("spinconstrain::SpinConstrain", "cal_mw_from_lambda");
+    const bool use_gpu = PARAM.inp.device == "gpu";
 #ifdef __MPI
     const hsolver::diag_comm_info diag_comm(POOL_WORLD, GlobalV::RANK_IN_POOL, GlobalV::NPROC_IN_POOL);
 #else
@@ -124,7 +132,7 @@ void spinconstrain::SpinConstrain<std::complex<double>>::cal_mw_from_lambda(
                                                                              PARAM.inp.nelec,
                                                                              use_gpu,
                                                                              GlobalV::NPROC,
-                                                                             GlobalV::MY_RANK));
+                                                                             GlobalV::MY_RANK, PARAM.inp.lcao_sk_cut));
             lcao_solver = local_solver.get();
         }
         if (this->state_.nspin_ == 2)
@@ -138,14 +146,13 @@ void spinconstrain::SpinConstrain<std::complex<double>>::cal_mw_from_lambda(
                 this->p_operator)
                 ->update_lambda();
         }
-        // Diagonalization without updating charge density (last param = true means skip charge update).
-        // omega is unused here because skip_charge=true; rhopw->omega is passed only to satisfy the
-        // signature and would be stale in NPT anyway (see Charge::renormalize_rho).
+        // The inner lambda loop needs the density matrix, not the real-space charge.
+        // skip_charge leaves rho to the outer SCF; ordinary inner solves do not use omega.
         hamilt::HamiltHSMatrix<std::complex<double>> hs(hamilt_t);
         const bool use_k_owner_dmr = this->state_.nspin_ == 4;
         const double omega = this->pelec->charge->rhopw->omega;
         lcao_solver->solve(hs, psi_t[0], this->pelec, *this->dm_, *this->pelec->charge,
-                           this->state_.nspin_, omega, use_k_owner_dmr, true, reference);
+                           this->state_.nspin_, omega, use_k_owner_dmr, true, reference, &LCAO_domain::dm2rho);
         // Note: although update_lambda() modifies lambda in-place above,
         // solve() unconditionally rebuilds DMR from the eigenvectors obtained
         // with the new lambda. Therefore cal_mi_lcao() never observes a stale
@@ -164,7 +171,7 @@ void spinconstrain::SpinConstrain<std::complex<double>>::cal_mw_from_lambda(
             int nbands = 0;
             int npol = 0;
             const int* nh_iat = nullptr;
-            if (PARAM.inp.device == "cpu")
+            if (!use_gpu)
             {
                 // =============================================================
                 // PW PATH (CPU): Subspace diagonalization + Mi from becp
@@ -172,7 +179,7 @@ void spinconstrain::SpinConstrain<std::complex<double>>::cal_mw_from_lambda(
                 psi::Psi<std::complex<double>>* psi_t = static_cast<psi::Psi<std::complex<double>>*>(this->psi);
                 hamilt::Hamilt<std::complex<double>, base_device::DEVICE_CPU>* hamilt_t = static_cast<hamilt::Hamilt<std::complex<double>, base_device::DEVICE_CPU>*>(this->p_hamilt);
                 hamilt::HamiltHSOperator<std::complex<double>, base_device::DEVICE_CPU> op(hamilt_t, this->pw_wfc_);
-                auto* onsite_p = projectors::OnsiteProjector<double, base_device::DEVICE_CPU>::get_instance();
+                projectors::OnsiteProjector<double, base_device::DEVICE_CPU>* onsite_p = projectors::OnsiteProjector<double, base_device::DEVICE_CPU>::get_instance();
                 nbands = psi_t->get_nbands();
                 npol = psi_t->get_npol();
                 nkb = onsite_p->get_tot_nproj();
@@ -211,7 +218,10 @@ void spinconstrain::SpinConstrain<std::complex<double>>::cal_mw_from_lambda(
                     memcpy(h_tmp.data(), h_k, sizeof(std::complex<double>) * nbands * nbands);
                     memcpy(s_tmp.data(), s_k, sizeof(std::complex<double>) * nbands * nbands);
                     // Apply DeltaSpin correction (skip for initialization step i_step=-1)
-                    if (i_step != -1) pw::calculate_delta_hcc(this->state_, this->pw_cache_, this->pelec, h_tmp.data(), becp_k, this->state_.get_sc_lambda().data(), nbands, nkb, nh_iat, ik, true);
+                    if (i_step != -1)
+                        pw::calculate_delta_hcc(this->state_, this->pw_cache_, this->pelec, h_tmp.data(), becp_k,
+                                                this->state_.get_sc_lambda().data(), nbands, nkb, nh_iat, ik, true,
+                                                use_gpu);
 
                     // Diagonalize in subspace, update becp (response wavefunctions)
                     hsolver::DiagoIterAssist<std::complex<double>>::diag_responce(h_tmp.data(),
@@ -248,20 +258,16 @@ void spinconstrain::SpinConstrain<std::complex<double>>::cal_mw_from_lambda(
                 if(!this->pw_cache_.allocated())
                 {
                     initial_hs = 1;
-                    this->pw_cache_.allocate_gpu(nbands, nk, size_becp);
+                    this->pw_cache_.allocate_gpu(nbands, nk, size_becp, nkb);
                     this->pw_cache_.lambda_in_sub() = this->state_.get_sc_lambda();
-                }
-                std::complex<double>* becp_pointer = nullptr;
-                base_device::memory::resize_memory_op<std::complex<double>, base_device::DEVICE_GPU>()(becp_pointer, size_becp);
-                for (int ik = 0; ik < nk; ++ik)
-                {
-                    psi_t->fix_k(ik);
 
-                    std::complex<double>* h_k = this->pw_cache_.h_k(ik, nbands);
-                    std::complex<double>* s_k = this->pw_cache_.s_k(ik, nbands);
-                    std::complex<double>* becp_k = this->pw_cache_.becp_k(ik, size_becp);
-                    if(initial_hs)
+                    // Finish all H/S projections before optional caches can consume their scratch space.
+                    for (int ik = 0; ik < nk; ++ik)
                     {
+                        psi_t->fix_k(ik);
+                        auto* h_k = this->pw_cache_.h_k(ik, nbands);
+                        auto* s_k = this->pw_cache_.s_k(ik, nbands);
+                        auto* becp_k = this->pw_cache_.becp_k(ik, size_becp);
                         op.update_k(ik);
                         hsolver::DiagoIterAssist<std::complex<double>, base_device::DEVICE_GPU>::cal_hs_subspace(
                             op,
@@ -271,21 +277,102 @@ void spinconstrain::SpinConstrain<std::complex<double>>::cal_mw_from_lambda(
                             diag_comm);
                         base_device::memory::synchronize_memory_op<std::complex<double>, base_device::DEVICE_GPU, base_device::DEVICE_GPU>()(becp_k, onsite_p->get_becp(), size_becp);
                     }
-                    base_device::memory::synchronize_memory_op<std::complex<double>, base_device::DEVICE_GPU, base_device::DEVICE_GPU>()(h_tmp, h_k, nbands * nbands);
-                    base_device::memory::synchronize_memory_op<std::complex<double>, base_device::DEVICE_GPU, base_device::DEVICE_GPU>()(s_tmp, s_k, nbands * nbands);
-                    if (i_step != -1) pw::calculate_delta_hcc(this->state_, this->pw_cache_, this->pelec, h_tmp, becp_k, this->state_.get_sc_lambda().data(), nbands, nkb, nh_iat, ik, true);
+                }
+#if defined(__CUDA)
+                hsolver::FixedOverlapSubspace* fixed_overlap = nullptr;
+                fixed_overlap = static_cast<hsolver::FixedOverlapSubspace*>(this->pw_cache_.fixed_overlap);
+                if (initial_hs && nkb > 0)
+                {
+                    delete fixed_overlap;
+                    fixed_overlap = new hsolver::FixedOverlapSubspace(nk, nbands, nkb * npol);
+                    if (!fixed_overlap->available())
+                    {
+                        delete fixed_overlap;
+                        fixed_overlap = nullptr;
+                        ofs_running << "Fixed-overlap cache unavailable; using generalized response solves.\n";
+                    }
+                    this->pw_cache_.fixed_overlap = fixed_overlap;
+                }
+                bool batch_response = false;
+                if (fixed_overlap && nk > 1) { batch_response = fixed_overlap->prepare_batch(); }
+                std::complex<double>* becp_pointer = this->pw_cache_.response_projectors();
+#else
+                const bool batch_response = false;
+                std::complex<double>* becp_pointer = nullptr;
+                base_device::memory::resize_memory_op<std::complex<double>, base_device::DEVICE_GPU>()(becp_pointer, size_becp);
+#endif
+                for (int ik = 0; ik < nk; ++ik)
+                {
+                    psi_t->fix_k(ik);
 
-                    hsolver::DiagoIterAssist<std::complex<double>, base_device::DEVICE_GPU>::diag_responce(h_tmp,
-                                                                                  s_tmp,
-                                                                                  nbands,
-                                                                                  becp_k,
-                                                                                  becp_pointer,
-                                                                                  nkb * npol,
-                                                                                  &this->pelec->ekb(ik, 0));
+                    std::complex<double>* h_k = this->pw_cache_.h_k(ik, nbands);
+                    std::complex<double>* s_k = this->pw_cache_.s_k(ik, nbands);
+                    std::complex<double>* becp_k = this->pw_cache_.becp_k(ik, size_becp);
+                    const std::complex<double>* response_h = h_k;
+                    const std::complex<double>* response_projectors = becp_k;
+#if defined(__CUDA)
+                    if (fixed_overlap)
+                    {
+                        if (initial_hs)
+                        {
+                            fixed_overlap->prepare(ik, h_k, s_k, becp_k);
+                        }
+                        response_h = fixed_overlap->hamiltonian(ik);
+                        response_projectors = fixed_overlap->projectors(ik);
+                    }
+#endif
+                    base_device::memory::synchronize_memory_op<std::complex<double>, base_device::DEVICE_GPU,
+                                                               base_device::DEVICE_GPU>()(h_tmp, response_h,
+                                                                                          nbands * nbands);
+                    if (i_step != -1)
+                    {
+                        pw::calculate_delta_hcc(this->state_, this->pw_cache_, this->pelec, h_tmp,
+                                                response_projectors, this->state_.get_sc_lambda().data(),
+                                                nbands, nkb, nh_iat, ik, true, use_gpu);
+                    }
+
+#if defined(__CUDA)
+                    if (batch_response)
+                    {
+                        fixed_overlap->capture_batch(ik, h_tmp);
+                    }
+                    else if (fixed_overlap)
+                    {
+                        fixed_overlap->diagonalize(h_tmp, response_projectors, becp_pointer,
+                                                   &this->pelec->ekb(ik, 0));
+                    }
+                    else
+#endif
+                    {
+                        base_device::memory::synchronize_memory_op<std::complex<double>, base_device::DEVICE_GPU,
+                                                                   base_device::DEVICE_GPU>()(s_tmp, s_k,
+                                                                                              nbands * nbands);
+                        hsolver::DiagoIterAssist<std::complex<double>, base_device::DEVICE_GPU>::diag_responce(
+                            h_tmp, s_tmp, nbands, becp_k, becp_pointer, nkb * npol,
+                            &this->pelec->ekb(ik, 0));
+                    }
+#if defined(__CUDA)
+                    if (batch_response) { continue; }
+#endif
                     base_device::memory::synchronize_memory_op<std::complex<double>, base_device::DEVICE_CPU, base_device::DEVICE_GPU>()(&becp_tmp[ik * size_becp], becp_pointer, size_becp);
                 }
 
+#if defined(__CUDA)
+                if (batch_response)
+                {
+                    fixed_overlap->diagonalize_batch(&this->pelec->ekb(0, 0), this->pelec->ekb.nc);
+                    for (int ik = 0; ik < nk; ++ik)
+                    {
+                        fixed_overlap->rotate_batch(ik, becp_pointer);
+                        base_device::memory::synchronize_memory_op<std::complex<double>, base_device::DEVICE_CPU,
+                                                                   base_device::DEVICE_GPU>()(&becp_tmp[ik * size_becp],
+                                                                                              becp_pointer, size_becp);
+                    }
+                }
+#endif
+#if !defined(__CUDA)
                 base_device::memory::delete_memory_op<std::complex<double>, base_device::DEVICE_GPU>()(becp_pointer);
+#endif
                 base_device::memory::delete_memory_op<std::complex<double>, base_device::DEVICE_GPU>()(h_tmp);
                 base_device::memory::delete_memory_op<std::complex<double>, base_device::DEVICE_GPU>()(s_tmp);
             }
@@ -327,39 +414,39 @@ void spinconstrain::SpinConstrain<std::complex<double>>::cal_mw_from_lambda(
  * which perform subspace diagonalization and optional full-space refinement.
  */
 template <>
-void spinconstrain::SpinConstrain<std::complex<double>>::update_psi_charge(const ModuleBase::Vector3<double>* delta_lambda, bool pw_solve, bool full_update)
+void spinconstrain::SpinConstrain<std::complex<double>>::update_psi_charge(
+    const ModuleBase::Vector3<double> *delta_lambda, bool pw_solve, bool full_update, std::ostream &ofs_running)
 {
     ModuleBase::TITLE("spinconstrain::SpinConstrain", "update_psi_charge");
     ModuleBase::timer::start("spinconstrain::SpinConstrain", "update_psi_charge");
 #ifdef __LCAO
     if (PARAM.inp.basis_type == "lcao")
     {
-        // TODO: Known issue — the base-class psiToRho() is a no-op for
-        // LCAO, so the charge density rho is NOT recomputed here after the
-        // final lambda update. After the lambda loop converges, rho remains
-        // from the last solve() call with skip_charge=false, which was
-        // computed with a different lambda. To fix this, update_psi_charge
-        // should recalculate DM from the current psi/weights, then DMR,
-        // then rho via dm2rho (similar to the PW path which performs a
-        // subspace diagonalization + optional full solve). The DMR inside
-        // cal_mi_lcao() itself is fresh (see comment above), but the
-        // charge density fed back into the next SCF iteration is stale.
+        // The base-class psiToRho() is a no-op for LCAO. The outer
+        // ESolver_KS_LCAO::hamilt2rho_single rebuilds rho from the updated
+        // DMR after the lambda loop.
         psi::Psi<std::complex<double>>* psi_t = static_cast<psi::Psi<std::complex<double>>*>(this->psi);
         this->pelec->psiToRho(*psi_t);
     }
     else
 #endif
     {
-        if (PARAM.inp.device == "cpu")
+        const bool use_gpu = PARAM.inp.device == "gpu";
+        const std::string& ks_solver = PARAM.inp.ks_solver;
+        const int rank_in_pool = this->pw_wfc_->poolrank;
+        const int nproc_in_pool = this->pw_wfc_->poolnproc;
+        if (!use_gpu)
         {
             pw::update_psi_charge_pw_cpu(this->state_, this->pw_cache_, this->psi, this->p_hamilt,
-                                         this->pelec, this->pw_wfc_, delta_lambda, pw_solve, full_update);
+                                         this->pelec, this->pw_wfc_, delta_lambda, pw_solve, full_update,
+                                         ks_solver, rank_in_pool, nproc_in_pool, ofs_running);
         }
 #if ((defined __CUDA) || (defined __ROCM))
         else
         {
             pw::update_psi_charge_pw_gpu(this->state_, this->pw_cache_, this->psi, this->p_hamilt,
-                                         this->pelec, this->pw_wfc_, delta_lambda, pw_solve, full_update);
+                                         this->pelec, this->pw_wfc_, delta_lambda, pw_solve, full_update,
+                                         ks_solver, rank_in_pool, nproc_in_pool, ofs_running);
         }
 #endif
     }

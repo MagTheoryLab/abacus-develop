@@ -34,7 +34,7 @@ namespace LR
         // The caller prepares them; construction only binds immutable layout data.
         ZeqULR(const std::vector<int>& nocc_in,
             const std::vector<int>& nvirt_in,
-            const std::vector<Parallel_2D>& pX_in,
+            const std::vector<Parallel_Blkcyclic>& pX_in,
             const int nk_in,
             const int local_dimension,
             const int global_dimension)
@@ -53,11 +53,29 @@ namespace LR
 
         void hPsi(const T* const psi_in, T* const hpsi, const int ld_psi, const int nband)
         {
+            this->apply(psi_in, hpsi, ld_psi, nband, nullptr);
+        }
+
+        // The nonlinear RHS may supply one additive AO density per state/spin/k.
+        void hPsi(const T* psi_in, T* hpsi, const int ld_psi, const int nband,
+                  const std::vector<std::vector<ct::Tensor>>& window_density)
+        {
+            assert(window_density.empty() || window_density.size() == nband);
+            this->apply(psi_in, hpsi, ld_psi, nband, &window_density);
+        }
+
+    protected:
+        void apply(const T* const psi_in, T* const hpsi, const int ld_psi,
+                   const int nband,
+                   const std::vector<std::vector<ct::Tensor>>* window_density)
+        {
             assert(ld_psi == this->ldim);
-            const std::vector<int> ldim_is = { static_cast<int>(nk * pX[0].get_local_size()), static_cast<int>(nk * pX[1].get_local_size()) };
+            const std::vector<int> ldim_is = { static_cast<int>(nk * pX[0].size()), static_cast<int>(nk * pX[1].size()) };
             for (int ib = 0;ib < nband;++ib)
             {
                 const int offset_band = ib * ld_psi;
+                const auto* density_add = window_density == nullptr || window_density->empty()
+                    ? nullptr : &window_density->at(ib);
                 // All four spin blocks accumulate into this band's output, and the diagonal
                 // `OperatorLRDiag`s now add rather than assign (see `operator_lr_diag.h`), so the
                 // buffer has to start clean.
@@ -69,7 +87,7 @@ namespace LR
                 for (int is_in : {0, 1})
                 {
                     const int offset_in = offset_band + is_in * ldim_is[0];
-                    this->set_dm(is_in, psi_in + offset_in);
+                    this->set_dm(is_in, psi_in + offset_in, density_add);
                     typename OperatorLRHxc<T>::TransitionDensityCache density_cache;
                     for (int is_out : {0, 1})
                     {
@@ -94,12 +112,13 @@ namespace LR
             }
         }
 
+    public:
         /// @brief The full (replicated) matrix, column by column. Only used by the LAPACK solver.
         std::vector<T> matrix()
         {
             ModuleBase::TITLE("ZeqULR", "matrix");
             const std::vector<int> npairs = { nocc[0] * nvirt[0], nocc[1] * nvirt[1] };
-            const std::vector<int> ldim_is = { static_cast<int>(nk * pX[0].get_local_size()), static_cast<int>(nk * pX[1].get_local_size()) };
+            const std::vector<int> ldim_is = { static_cast<int>(nk * pX[0].size()), static_cast<int>(nk * pX[1].size()) };
             const std::vector<int> gdim_is = { nk * npairs[0], nk * npairs[1] };
             std::vector<T> mat_full(static_cast<std::size_t>(gdim) * gdim, T(0));
             for (int is_in : {0, 1})
@@ -115,13 +134,13 @@ namespace LR
                         {
                             const int gcol = goffset_in + ik_in * npairs[is_in] + j * nvirt[is_in] + b;
                             std::vector<T> X_col(this->ldim, T(0));
-                            const int lj = px.global2local_col(j);
-                            const int lb = px.global2local_row(b);
+                            const int lj = px.icloc(j);
+                            const int lb = px.irloc(b);
                             if (px.in_this_processor(b, j))
                             {
-                                X_col[loffset_in + ik_in * px.get_local_size() + lj * px.get_row_size() + lb] = T(1);
+                                X_col[loffset_in + ik_in * px.size() + lj * px.nrloc() + lb] = T(1);
                             }
-                            this->set_dm(is_in, X_col.data() + loffset_in);
+                            this->set_dm(is_in, X_col.data() + loffset_in, nullptr);
                             std::vector<T> col(this->ldim, T(0));
                             for (int is_out : {0, 1})
                             {
@@ -139,7 +158,7 @@ namespace LR
                                 for (int ik_out = 0;ik_out < this->nk;++ik_out)
                                 {
                                     LR_Util::gather_2d_to_full(pax,
-                                        col.data() + loffset_out + ik_out * pax.get_local_size(),
+                                        col.data() + loffset_out + ik_out * pax.size(),
                                         mat_full.data() + static_cast<std::size_t>(gcol) * gdim
                                         + goffset_out + ik_out * npairs[is_out],
                                         false, nvirt[is_out], nocc[is_out]);
@@ -158,14 +177,15 @@ namespace LR
 
         const std::vector<int>& nocc;
         const std::vector<int>& nvirt;
-        const std::vector<Parallel_2D>& pX;
+        const std::vector<Parallel_Blkcyclic>& pX;
         const int nk = 1;
         const int ldim = 1;
         const int gdim = 1;
 
     protected:
         /// @brief rebuild the density matrices the operators read, from the `is` block of X
-        virtual void set_dm(const int is, const T* const X) = 0;
+        virtual void set_dm(const int is, const T* const X,
+                            const std::vector<ct::Tensor>* density_add) = 0;
         /// @brief optional per-band contribution that does not fit the 2x2 block structure.
         /// NOTE `matrix()` deliberately does NOT call this: it exists for the right-hand side,
         /// which is not a linear operator, while `matrix()` is only ever used for the LHS.

@@ -1,0 +1,4 @@
+# method=voronoi; total=density_integral; M=ABACUS_Pauli_moment(mu_B); no_electron_minus_sign
+#step      time_fs                   Mx                   My                   Mz               M_norm       M_abs_integral               N_elec
+     1    0.000000  -9.161881051999e-16   2.976345607523e-15   1.999675028103e+00   1.999675028103e+00   2.006622613021e+00   8.000000000000e+00
+     2    0.002000  -9.244127951178e-16   2.976579467173e-15   1.999675028090e+00   1.999675028090e+00   2.006622595660e+00   8.000000000000e+00

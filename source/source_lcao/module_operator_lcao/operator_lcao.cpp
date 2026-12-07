@@ -14,6 +14,8 @@
 #include "source_lcao/module_rt/td_info.h"
 #include "source_lcao/module_rt/td_folding.h"
 
+#include <algorithm>
+
 namespace hamilt {
 
 template <typename TK, typename TR>
@@ -41,8 +43,11 @@ void OperatorLCAO<double, double>::get_hs_pointers() {
             this->smatrix_k = new double[this->hsk->get_size()];
             this->allocated_smatrix = true;
         }
-        const int inc = 1;
-        BlasConnector::copy(this->hsk->get_size(), this->hsk->get_sk(), inc, this->smatrix_k, inc);
+        // get_size() is size_t; std::copy avoids narrowing it to the int
+        // length used by BLAS for a >INT_MAX local block (issue #8342).
+        std::copy(this->hsk->get_sk(),
+                  this->hsk->get_sk() + this->hsk->get_size(),
+                  this->smatrix_k);
 #ifdef __ELPA
         // DecomposedState may be changed after diagnolization, with smatrix_k changed too
         // for example, when DecomposedState equals 1, smatrix_k is an identity matrix, different from the original this->hsk->get_sk()
@@ -272,12 +277,12 @@ void OperatorLCAO<double, double>::contributeHk(int ik) {
     ModuleBase::timer::start("OperatorLCAO", "contributeHk");
     if(ModuleBase::GlobalFunc::IS_COLUMN_MAJOR_KS_SOLVER(PARAM.inp.ks_solver))
     {
-        const int nrow = this->hsk->get_pv()->get_row_size();
+        const int nrow = this->hsk->get_pv()->para_2d().nrloc();
         hamilt::folding_HR(*this->hR, this->hsk->get_hk(), this->kvec_d[ik], nrow, 1);
     }
     else
     {
-        const int ncol = this->hsk->get_pv()->get_col_size();
+        const int ncol = this->hsk->get_pv()->para_2d().ncloc();
         hamilt::folding_HR(*this->hR, this->hsk->get_hk(), this->kvec_d[ik], ncol, 0);
     }
     ModuleBase::timer::end("OperatorLCAO", "contributeHk");
@@ -289,7 +294,7 @@ void OperatorLCAO<TK, TR>::contributeHk(int ik) {
     ModuleBase::timer::start("OperatorLCAO", "contributeHk");
     if(ModuleBase::GlobalFunc::IS_COLUMN_MAJOR_KS_SOLVER(PARAM.inp.ks_solver))
     {
-        const int nrow = this->hsk->get_pv()->get_row_size();
+        const int nrow = this->hsk->get_pv()->para_2d().nrloc();
         if(this->td_info_ != nullptr && this->td_info_->field().gauge() == 2)
         {
             module_rt::folding_HR_td(*this->hR, this->hsk->get_hk(), this->kvec_d[ik], this->td_info_->endpoint_A(), this->td_info_->get_phase_hybrid(), nrow, 1);
@@ -301,7 +306,7 @@ void OperatorLCAO<TK, TR>::contributeHk(int ik) {
     }
     else
     {
-        const int ncol = this->hsk->get_pv()->get_col_size();
+        const int ncol = this->hsk->get_pv()->para_2d().ncloc();
         if(this->td_info_ != nullptr && this->td_info_->field().gauge() == 2)
         {
             module_rt::folding_HR_td(*this->hR, this->hsk->get_hk(), this->kvec_d[ik], this->td_info_->endpoint_A(), this->td_info_->get_phase_hybrid(), ncol, 0);

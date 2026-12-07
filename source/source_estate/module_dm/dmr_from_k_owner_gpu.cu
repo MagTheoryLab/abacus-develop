@@ -270,11 +270,11 @@ void dmr_from_k_owner_gpu_impl(
         std::vector<int> cols(col_size);
         for (int irow = 0; irow < row_size; ++irow)
         {
-            rows[irow] = para_v->local2global_row(para_v->atom_begin_row[iat1] + irow);
+            rows[irow] = para_v->para_2d().irglb(para_v->atom_begin_row[iat1] + irow);
         }
         for (int icol = 0; icol < col_size; ++icol)
         {
-            cols[icol] = para_v->local2global_col(para_v->atom_begin_col[iat2] + icol);
+            cols[icol] = para_v->para_2d().icglb(para_v->atom_begin_col[iat2] + icol);
         }
         if (row_size % 2 != 0 || col_size % 2 != 0)
         {
@@ -401,7 +401,7 @@ void dmr_from_k_owner_gpu_impl(
     {
         throw std::runtime_error("global DMR GPU metadata exceeds 32-bit indexing");
     }
-    const int nlocal = para_v->get_global_row_size();
+    const int nlocal = para_v->para_2d().nrglb();
     const int nbands = wg.nc;
     if (nlocal <= 0 || nbands <= 0
         || nlocal > std::numeric_limits<int>::max() / nlocal

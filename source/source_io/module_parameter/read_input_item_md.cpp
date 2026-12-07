@@ -12,6 +12,8 @@ void ReadInput::item_md()
     // 9. Molecular dynamics
     {
         Input_Item item("md_type");
+        item.domain.set_choices({"fire", "nve", "nvt", "npt", "langevin", "msst"});
+        item.add_requirement("md_type in [msst, npt] and calculation==md", "cal_stress==true");
         item.annotation = "choose ensemble";
         item.category = "Molecular dynamics";
         item.type = "String";
@@ -60,7 +62,7 @@ void ReadInput::item_md()
 }
         };
         item.reset_value = [](const Input_Item& item, Parameter& para) {
-            if (para.input.td_dt != -1.0)
+            if (para.input.esolver_type == "tddft" && para.input.td_dt != -1.0)
             {
                 GlobalV::ofs_running << "td_dt exist, set md_dt with td_dt" << std::endl;
                 para.input.mdp.md_dt = para.input.td_dt * para.input.estep_per_md;
@@ -71,6 +73,7 @@ void ReadInput::item_md()
     }
     {
         Input_Item item("md_thermostat");
+        item.domain.set_choices({"nhc", "anderson", "berendsen", "rescaling", "rescale_v", "csvr"});
         item.annotation = "choose thermostat";
         item.category = "Molecular dynamics";
         item.type = "String";
@@ -89,6 +92,7 @@ void ReadInput::item_md()
     }
     {
         Input_Item item("md_tfirst");
+        item.add_requirement("md_tfirst<0 and calculation==md", "init_vel==true");
         item.annotation = "temperature first";
         item.category = "Molecular dynamics";
         item.type = "Real";
@@ -153,11 +157,13 @@ Note that md_tlast is only used in NVT/NPT simulations. If md_tlast is unset or 
     }
     {
         Input_Item item("md_restart");
+        item.add_requirement("md_restart==true and calculation==md", "init_vel==true");
         item.annotation = "whether restart";
         item.category = "Molecular dynamics";
         item.type = "Boolean";
         item.description = R"(Control whether to restart molecular dynamics calculations and time-dependent density functional theory calculations.
-* True: ABACUS will read in {md_step}, then read in the corresponding STRU_MD_suffix/STRU/ automatically. For tddft, ABACUS will also read in WFC_NAO_K${kpoint} of the last step (You need to set out_wfc_lcao=1 and out_app_flag=0 to obtain this file).
+* True: ABACUS reads the step in Restart_md.txt and the matching structure from STRU_restart in read_file_dir. If STRU_restart is absent, legacy numbered or cumulative MD STRU frames with velocities are accepted when the recorded step matches. For tddft, ABACUS will also read in the LCAO wavefunction file of the last step (OUT.{suffix}/PSI/wf{k-point index}{spin?}g{step}_nao.txt). You need to set out_wfc_lcao=1 and out_app_flag=2 to obtain this per-step wavefunction snapshot (modes 0 and 1 write fixed-name files without a step suffix, which cannot be mapped to a specific restart step and are therefore not accepted for istep>0).
+A structure frame with velocities is required for {istep}. New runs write it to STRU_restart whenever Restart_md.txt is updated, regardless of out_stru and out_freq_ion. Older outputs using cumulative or numbered STRU frames are still accepted when the matching frame exists.
 * False: ABACUS will start molecular dynamics calculations normally from the first step.)";
         item.default_value = "False";
         item.unit = "";
@@ -169,21 +175,25 @@ Note that md_tlast is only used in NVT/NPT simulations. If md_tlast is unset or 
         item.annotation = "The period to output MD restart information";
         item.category = "Molecular dynamics";
         item.type = "Integer";
-        item.description = "The output frequency of OUT.{suffix}/STRU_MD_*, which are used to restart molecular dynamics calculations, see md_restart in detail. Set to 0 to disable MD restart output.";
+        item.description = "The period (in ionic steps) of writing the MD restart file "
+                           "(Restart_md.txt). This cadence is independent of out_freq_ion: "
+                           "Restart_md.txt and STRU_restart are overwritten every md_restartfreq steps "
+                           "regardless of out_stru and out_freq_ion. STRU_restart contains the atomic "
+                           "velocities needed to resume MD. Set to 0 to disable checkpoint output.";
         item.default_value = "5";
         item.unit = "";
         read_sync_int(input.mdp.md_restartfreq);
         this->add_item(item);
     }
     {
-        Input_Item item("md_dumpfreq");
-        item.annotation = "The period to dump MD information";
+        Input_Item item("out_thermo_freq");
+        item.annotation = "The period to output MD thermodynamic information";
         item.category = "Molecular dynamics";
         item.type = "Integer";
-        item.description = "The output frequency of OUT.${suffix}/MD_dump in molecular dynamics calculations, which includes lattice and atomic information. Set to 0 to disable MD_dump output.";
+        item.description = "The output frequency of MD step, energy, temperature, and pressure information in OUT.${suffix}/running_md.log and on screen. When cal_stress is enabled, the virial and total stress tensors are written to the running log at this frequency. This parameter only affects MD. Set to 0 to disable these summaries; force and stress calculations continue every step.";
         item.default_value = "1";
         item.unit = "";
-        read_sync_int(input.mdp.md_dumpfreq);
+        read_sync_int(input.mdp.out_thermo_freq);
         this->add_item(item);
     }
     {
@@ -198,51 +208,6 @@ Note that md_tlast is only used in NVT/NPT simulations. If md_tlast is unset or 
         item.default_value = "0.0";
         item.unit = "Angstrom";
         read_sync_double(input.mdp.md_neighbor_skin);
-        this->add_item(item);
-    }
-    {
-        Input_Item item("md_out_force");
-        item.annotation = "output all atomic forces into running_md.log or not";
-        item.category = "Molecular dynamics";
-        item.type = "Boolean";
-        item.description = "Whether to output the TOTAL-FORCE table in OUT.${suffix}/running_md.log for MDCell molecular dynamics. This does not affect force calculation or molecular dynamics integration.";
-        item.default_value = "True";
-        item.unit = "";
-        item.set_availability("");
-        read_sync_bool(input.mdp.md_out_force);
-        this->add_item(item);
-    }
-    {
-        Input_Item item("dump_force");
-        item.annotation = "output atomic forces into the file MD_dump or not";
-        item.category = "Molecular dynamics";
-        item.type = "Boolean";
-        item.description = "Whether to output atomic forces into the file OUT.${suffix}/MD_dump.";
-        item.default_value = "True";
-        item.unit = "";
-        read_sync_bool(input.mdp.dump_force);
-        this->add_item(item);
-    }
-    {
-        Input_Item item("dump_vel");
-        item.annotation = "output atomic velocities into the file MD_dump or not";
-        item.category = "Molecular dynamics";
-        item.type = "Boolean";
-        item.description = "Whether to output atomic velocities into the file OUT.${suffix}/MD_dump.";
-        item.default_value = "True";
-        item.unit = "";
-        read_sync_bool(input.mdp.dump_vel);
-        this->add_item(item);
-    }
-    {
-        Input_Item item("dump_virial");
-        item.annotation = "output lattice virial into the file MD_dump or not";
-        item.category = "Molecular dynamics";
-        item.type = "Boolean";
-        item.description = "Whether to output lattice virials into the file OUT.${suffix}/MD_dump.";
-        item.default_value = "True";
-        item.unit = "";
-        read_sync_bool(input.mdp.dump_virial);
         this->add_item(item);
     }
     {
@@ -290,6 +255,7 @@ Note: It is a system-dependent empirical parameter, ranging from 1/(40*md_dt) to
     }
     {
         Input_Item item("md_pmode");
+        item.add_choice_requirement({"iso"}, "md_pcouple==xyz");
         item.annotation = "NPT ensemble mode: iso, aniso, tri";
         item.category = "Molecular dynamics";
         item.type = "String";
@@ -338,6 +304,7 @@ Note: It is a system-dependent empirical parameter, ranging from 1/(40*md_dt) to
     }
     {
         Input_Item item("md_pcouple");
+        item.domain.set_choices({"none", "xyz", "xy", "xz", "yz"});
         item.annotation = "whether couple different components: xyz, xy, yz, xz, none";
         item.category = "Molecular dynamics";
         item.type = "String";
@@ -349,12 +316,6 @@ Note: It is a system-dependent empirical parameter, ranging from 1/(40*md_dt) to
 * yz: Lattice vectors y and z scale proportionally.)";
         item.default_value = "none";
         item.unit = "";
-        item.reset_value = [](const Input_Item& item, Parameter& para) {
-            if (para.mdp.md_pmode == "iso")
-            {
-                para.input.mdp.md_pcouple = "xyz";
-            }
-        };
         read_sync_string(input.mdp.md_pcouple);
         this->add_item(item);
     }
@@ -393,13 +354,15 @@ Note: It is a system-dependent empirical parameter, ranging from 1/(40*md_dt) to
         item.type = "Real";
         item.description = R"(The frequency of pressure oscillations during the NPT ensemble simulation. If it is too large, the pressure will fluctuate violently; if it is too small, the pressure will take a very long time to equilibrate with the atomic system.
 
+Above the default frequency, a cell deformation component exceeding 1% in one MD step triggers a warning.
+
 Note: It is a system-dependent empirical parameter. An improper choice might lead to the failure of jobs.)";
         item.default_value = "1/400/md_dt";
         item.unit = "";
         item.reset_value = [](const Input_Item& item, Parameter& para) {
             if (para.input.mdp.md_pfreq == 0 && para.input.calculation == "md")
             {
-                para.input.mdp.md_pfreq = 1.0 / 400 / para.input.mdp.md_dt;
+                para.input.mdp.md_pfreq = para.input.mdp.default_pfreq();
             }
         };
         read_sync_double(input.mdp.md_pfreq);
@@ -469,7 +432,7 @@ Note: It is a system-dependent empirical parameter. An improper choice might lea
             {
                 ModuleBase::WARNING_QUIT("ReadInput", " the number of lj_rcut should be 1 or ntype(ntype+1)/2 ");
             }
-            for (auto rcut: para.input.mdp.lj_rcut)
+            for (double rcut: para.input.mdp.lj_rcut)
             {
                 if (rcut <= 0)
                 {
@@ -547,6 +510,18 @@ Note: It is a system-dependent empirical parameter. An improper choice might lea
         item.default_value = "graph.pb";
         item.unit = "";
         read_sync_string(input.mdp.pot_file);
+        this->add_item(item);
+    }
+    {
+        Input_Item item("snap_param_file");
+        item.annotation = "the SNAP parameter file";
+        item.category = "Molecular dynamics";
+        item.type = "String";
+        item.description = "The SNAP parameter file used with pot_file as the SNAP coefficient file.";
+        item.default_value = "snap.param";
+        item.unit = "";
+        item.set_availability("esolver_type==snap");
+        read_sync_string(input.mdp.snap_param_file);
         this->add_item(item);
     }
     {
@@ -650,18 +625,13 @@ Note: It is a system-dependent empirical parameter. An improper choice might lea
     }
     {
         Input_Item item("msst_qmass");
+        item.domain.set_rule("value>0");
         item.annotation = "mass of thermostat";
         item.category = "Molecular dynamics";
         item.type = "Real";
         item.description = "Inertia of the extended system variable. You should set a number larger than 0.";
         item.default_value = "No default";
         item.unit = "";
-        item.check_value = [](const Input_Item& item, const Parameter& para) {
-            if (para.input.mdp.msst_qmass <= 0)
-            {
-                ModuleBase::WARNING_QUIT("ReadInput", "msst_qmass must be greater than 0!");
-            }
-        };
         read_sync_double(input.mdp.msst_qmass);
         this->add_item(item);
     }

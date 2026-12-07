@@ -10,7 +10,7 @@ out_chg 1
 ```
 
 With this input parameter, the converged charge density will be output in the files such as `chgs1.cube`, `chgs2.cube`, etc.
-Then, one can use the same `STRU` file, pseudopotential files and atomic orbital files (and the local density matrix file occ_mat.txt if DFT+U is used) to do a non-self-consistent (NSCF) calculation. In this example, the potential is constructed from the ground-state charge density from the proceeding calculation. Now the INPUT file is like:
+Then, one can use the same `STRU` file, pseudopotential files and atomic orbital files (and the local density matrix file occ_mat.txt, or OCC/occ_mat.txt when out_app_flag=2, if DFT+U is used) to do a non-self-consistent (NSCF) calculation. In this example, the potential is constructed from the ground-state charge density from the proceeding calculation. Now the INPUT file is like:
 
 ```
 INPUT_PARAMETERS
@@ -35,6 +35,8 @@ out_proj_band 1
 smearing_method gaussian
 smearing_sigma  0.02
 ```
+
+> **Note:** For plane-wave nscf calculations, `scf_thr` does not only govern charge-density convergence — it also sets the diagonalization (eigenvalue) convergence threshold `diag_ethr = 0.1*scf_thr/nelec` (clamped to `[1e-13, 1e-2]`). A loose `scf_thr` can leave the band eigenvalues under-converged (and even make the result depend on the number of MPI processes), so keep it tight (e.g. `1e-9` or smaller) when accurate band structures are needed.
 
 Here is a relevant k-point file KPT (in LINE mode):
 

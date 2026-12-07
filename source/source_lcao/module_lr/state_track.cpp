@@ -4,7 +4,7 @@
 #include "grad_degen.h"
 #include "source_psi/psi.h"
 #include "lr_amp.h"
-#include "source_base/parallel_2d.h"
+#include "source_base/parallel_blkcyc.h"
 #include "source_cell/unitcell.h"
 #include "source_basis/module_ao/parallel_orbitals.h"
 #include <algorithm>
@@ -20,35 +20,35 @@ RootBasis<T> capture_basis(const RootInputs<T>& inputs)
     RootBasis<T> basis;
     basis.lattice = inputs.cell.latvec;
     basis.lat0 = inputs.cell.lat0;
-    basis.nbasis = inputs.pc.get_global_row_size();
+    basis.nbasis = inputs.pc.nrglb();
     basis.nbands = inputs.nocc[0] + inputs.nvirt[0];
     basis.nocc = inputs.nocc;
     basis.nvirt = inputs.nvirt;
-    basis.layout = {inputs.pc.get_block_size(), inputs.pc.get_dim0(), inputs.pc.get_dim1(),
-        inputs.pc.get_coord_row(), inputs.pc.get_coord_col(), inputs.pc.get_row_size(), inputs.pc.get_col_size()};
-    for (const auto& px : inputs.px)
+    basis.layout = {inputs.pc.nb(), inputs.pc.nrproc(), inputs.pc.ncproc(),
+        inputs.pc.irproc(), inputs.pc.icproc(), inputs.pc.nrloc(), inputs.pc.ncloc()};
+    for (const Parallel_Blkcyclic& px : inputs.px)
     {
-        basis.layout.push_back(px.get_block_size());
-        basis.layout.push_back(px.get_row_size());
-        basis.layout.push_back(px.get_col_size());
+        basis.layout.push_back(px.nb());
+        basis.layout.push_back(px.nrloc());
+        basis.layout.push_back(px.ncloc());
     }
 
     for (int atom = 0; atom < inputs.cell.nat; ++atom)
     {
-        const auto position = inputs.cell.get_tau(atom);
+        const ModuleBase::Vector3<double> position = inputs.cell.get_tau(atom);
         basis.positions.push_back(position);
     }
     // Snapshot only this rank's column-major coefficient block; no AO-by-band gather.
-    const int coefficient_count = inputs.pc.get_local_size();
+    const int coefficient_count = inputs.pc.size();
     const T zero = T(0);
     for (int spin = 0; spin < inputs.orbitals.get_nk(); ++spin)
     {
         std::vector<T> coefficients(coefficient_count, zero);
-        for (int band = 0; band < inputs.pc.get_col_size(); ++band)
+        for (int band = 0; band < inputs.pc.ncloc(); ++band)
         {
-            for (int ao = 0; ao < inputs.pc.get_row_size(); ++ao)
+            for (int ao = 0; ao < inputs.pc.nrloc(); ++ao)
             {
-                coefficients[band * inputs.pc.get_row_size() + ao] = inputs.orbitals(spin, band, ao);
+                coefficients[band * inputs.pc.nrloc() + ao] = inputs.orbitals(spin, band, ao);
             }
         }
         basis.coefficients.push_back(std::move(coefficients));
@@ -64,7 +64,7 @@ void project_local_references(const RootInputs<T>& inputs, const RootBasis<T>& o
 {
     const std::vector<T> typed_ao(ao.begin(), ao.end());
     std::vector<std::vector<T>*> references{&previous};
-    for (auto& root: group)
+    for (std::vector<T>& root: group)
     {
         references.push_back(&root);
     }
@@ -73,34 +73,34 @@ void project_local_references(const RootInputs<T>& inputs, const RootBasis<T>& o
     const std::vector<int> spins = inputs.openshell ? std::vector<int>{0, 1} : std::vector<int>{0};
     for (const int spin : spins)
     {
-        const Parallel_2D& px = inputs.px[spin];
+        const Parallel_Blkcyclic& px = inputs.px[spin];
         const int no = inputs.nocc[spin];
         const int nv = inputs.nvirt[spin];
-        const int local_count = px.get_local_size();
-        Parallel_2D pi;
-        Parallel_2D pv;
+        const int local_count = px.size();
+        Parallel_Blkcyclic pi;
+        Parallel_Blkcyclic pv;
 #ifdef __MPI
-        const int block_size = px.get_block_size();
-        pi.set(no, no, block_size, px.blacs_ctxt);
-        pv.set(nv, nv, block_size, px.blacs_ctxt);
+        const int block_size = px.nb();
+        pi.set(no, no, block_size, px.ictxt());
+        pv.set(nv, nv, block_size, px.ictxt());
 #else
         pi.set_serial(no, no);
         pv.set_serial(nv, nv);
 #endif
         // Only oo/vv are needed; construct each once and reuse across references.
         const int occupied_start = 0;
-        const auto occupied = mo_overlap_dist(old.coefficients[spin], typed_ao,
-            current.coefficients[spin], inputs.pc, inputs.pmat, pi, occupied_start);
-        const auto virtuals = mo_overlap_dist(old.coefficients[spin], typed_ao,
-            current.coefficients[spin], inputs.pc, inputs.pmat, pv, no);
-        for (auto* reference : references)
+        const std::vector<T> occupied = mo_overlap_dist(old.coefficients[spin], typed_ao,
+            current.coefficients[spin], inputs.pc, inputs.pmat.para_2d(), pi, occupied_start);
+        const std::vector<T> virtuals = mo_overlap_dist(old.coefficients[spin], typed_ao,
+            current.coefficients[spin], inputs.pc, inputs.pmat.para_2d(), pv, no);
+        for (std::vector<T>* reference : references)
         {
             std::vector<T> local_reference(local_count);
             std::copy_n(reference->begin() + offset, local_count, local_reference.begin());
-            const auto projected = project_reference_dist(local_reference, occupied, virtuals, pi, pv, px);
+            const std::vector<T> projected = project_reference_dist(local_reference, occupied, virtuals, pi, pv, px);
             std::copy(projected.begin(), projected.end(), reference->begin() + offset);
         }
-        offset += px.get_local_size();
+        offset += px.size();
     }
 }
 
@@ -111,7 +111,7 @@ int follow_subspace(const RootInputs<T>& inputs, const T* amplitudes,
 {
     const int nlocal = previous.size();
     int nstates = 0;
-    for (const auto& group: groups)
+    for (const std::vector<int>& group: groups)
     {
         nstates += group.size();
     }
@@ -139,7 +139,7 @@ int follow_subspace(const RootInputs<T>& inputs, const T* amplitudes,
     {
         reference_size[root] = std::abs(reference[root]);
     }
-    const auto match = match_state_group(complex_overlap, old_dimension, nstates, groups, reference_size, inputs.reference_first);
+    const GroupMatch match = match_state_group(complex_overlap, old_dimension, nstates, groups, reference_size, inputs.reference_first);
     for (size_t ig = 0; ig < groups.size(); ++ig)
     {
         log << " EXCITED-STATE RELAX: candidate roots";
@@ -149,7 +149,7 @@ int follow_subspace(const RootInputs<T>& inputs, const T* amplitudes,
         }
         log << "; reference projection weight " << match.reference_weights[ig] << std::endl;
     }
-    const auto& selected = groups[match.group];
+    const std::vector<int>& selected = groups[match.group];
     int target = selected.front();
     for (const int root : selected)
     {
@@ -171,7 +171,7 @@ int follow_subspace(const RootInputs<T>& inputs, const T* amplitudes,
     {
         log << " " << root;
     }
-    const auto largest_reference = std::max_element(reference_size.begin(), reference_size.end());
+    const std::vector<double>::iterator largest_reference = std::max_element(reference_size.begin(), reference_size.end());
     const int reference_root = std::distance(reference_size.begin(), largest_reference);
     log << "; target " << target << "; reference overlap " << reference_size[target] << "; best reference root "
         << reference_root << " (" << *largest_reference << ")" << std::endl;
@@ -236,7 +236,7 @@ void follow_cross_root(const RootInputs<T>& inputs, const T* amplitudes,
         project_local_references(inputs, basis, current, ao, previous, basis.group_amplitudes);
         log << " EXCITED-STATE RELAX: root overlap uses old-new AO and MO bases." << std::endl;
     }
-    const auto groups = group_degenerate_states(energies, group_threshold);
+    const std::vector<std::vector<int>> groups = group_degenerate_states(energies, group_threshold);
     if (!basis.group_amplitudes.empty())
     {
         target = follow_subspace(inputs, amplitudes, groups, previous, basis.group_amplitudes, log);
@@ -245,7 +245,7 @@ void follow_cross_root(const RootInputs<T>& inputs, const T* amplitudes,
     {
         follow_root(amplitudes, nlocal, nstates, initial_state, target, previous, log);
     }
-    for (const auto& group : groups)
+    for (const std::vector<int>& group : groups)
     {
         if (std::find(group.begin(), group.end(), target) == group.end())
         {

@@ -1,14 +1,13 @@
 #include "output_log.h"
 
-#include "source_estate/fp_energy.h"
-#include "source_io/module_parameter/parameter.h"
 #include "source_base/constants.h"
 #include "source_base/formatter.h"
+#include "source_base/global_function.h"
 #include "source_base/global_variable.h"
-#include "source_base/parallel_reduce.h"
 #include "source_base/parallel_comm.h"
-#include "source_cell/mdcell.h"
-
+#include "source_base/parallel_reduce.h"
+#include "source_estate/fp_energy.h"
+#include "source_io/module_parameter/parameter.h"
 #include <cmath>
 #include <iomanip>
 
@@ -18,13 +17,15 @@
 
 namespace ModuleIO
 {
-void output_convergence_after_scf(const bool &convergence, double& energy, std::ofstream& ofs_running)
+void output_convergence_after_scf(const bool &convergence, double &energy, std::ofstream &ofs_running)
 {
     if (convergence)
     {
         ofs_running << " #SCF IS CONVERGED#" << std::endl;
-//      ofs_running << " final etot is " << std::setprecision(11) << energy * ModuleBase::Ry_to_eV << " eV" << std::endl;
-        ofs_running << " #TOTAL ENERGY# " << std::setprecision(11) << energy * ModuleBase::Ry_to_eV << " eV" << std::endl;
+        //      ofs_running << " final etot is " << std::setprecision(11) << energy * ModuleBase::Ry_to_eV << " eV" <<
+        //      std::endl;
+        ofs_running << " #TOTAL ENERGY# " << std::setprecision(11) << energy * ModuleBase::Ry_to_eV << " eV"
+                    << std::endl;
     }
     else
     {
@@ -33,7 +34,7 @@ void output_convergence_after_scf(const bool &convergence, double& energy, std::
     }
 }
 
-void output_after_relax(bool conv_ion, bool conv_esolver, std::ofstream& ofs_running)
+void output_after_relax(bool conv_ion, bool conv_esolver, std::ofstream &ofs_running)
 {
     if (conv_ion && !conv_esolver)
     {
@@ -55,37 +56,35 @@ void output_after_relax(bool conv_ion, bool conv_esolver, std::ofstream& ofs_run
     }
 }
 
-void output_efermi(const bool &convergence, const elecstate::Efermi& eferm, std::ofstream& ofs_running)
+void output_efermi(const bool &convergence, const elecstate::Efermi &eferm, std::ofstream &ofs_running)
 {
     if (convergence && PARAM.inp.out_level != "m")
     {
         if (eferm.two_efermi)
         {
-            ofs_running << " #FERMI ENERGY# "
-                        << std::setprecision(11) << eferm.ef_up * ModuleBase::Ry_to_eV
-                        << " " << eferm.ef_dw * ModuleBase::Ry_to_eV
-                        << " eV    # two fermi energies (up, down)" << std::endl;
+            ofs_running << " #FERMI ENERGY# " << std::setprecision(11) << eferm.ef_up * ModuleBase::Ry_to_eV << " "
+                        << eferm.ef_dw * ModuleBase::Ry_to_eV << " eV    # two fermi energies (up, down)" << std::endl;
         }
         else
         {
-            ofs_running << " #FERMI ENERGY# "
-                        << std::setprecision(11) << eferm.ef * ModuleBase::Ry_to_eV
-                        << " eV" << std::endl;
+            ofs_running << " #FERMI ENERGY# " << std::setprecision(11) << eferm.ef * ModuleBase::Ry_to_eV << " eV"
+                        << std::endl;
         }
     }
 }
 
-void output_vacuum_level(const UnitCell* ucell,
-                         const double* const* rho,
-                         const double* v_elecstat,
-                         const int& nx,
-                         const int& ny,
-                         const int& nz,
-                         const int& nxyz,
-                         const int& nrxx,
-                         const int& nplane,
-                         const int& startz_current,
-                         std::ofstream& ofs_running)
+void output_vacuum_level(
+    const UnitCell *ucell,
+    const double *const *rho,
+    const double *v_elecstat,
+    const int &nx,
+    const int &ny,
+    const int &nz,
+    const int &nxyz,
+    const int &nrxx,
+    const int &nplane,
+    const int &startz_current,
+    std::ofstream &ofs_running)
 {
     // determine the vacuum direction
     double vacuum[3] = {0.0};
@@ -136,16 +135,12 @@ void output_vacuum_level(const UnitCell* ucell,
     }
 
     // get the average along the direction in real space
-    auto average = [](const int& ny,
-                      const int& nxyz,
-                      const int& nrxx,
-                      const int& nplane,
-                      const int& startz_current,
-                      const int& direction,
-                      const int& length,
-                      const double* v,
-                      double* ave,
-                      bool abs) {
+    void (*average)(
+        const int &, const int &, const int &, const int &, const int &, const int &, const int &, const double *,
+        double *, bool) = [](const int &ny, const int &nxyz, const int &nrxx, const int &nplane,
+                              const int &startz_current, const int &direction, const int &length, const double *v,
+                              double *ave, bool abs)
+    {
         for (int ir = 0; ir < nrxx; ++ir)
         {
             int index = 0;
@@ -228,14 +223,20 @@ void output_vacuum_level(const UnitCell* ucell,
     ofs_running << "The vacuum level is " << vacuum_level << " eV" << std::endl;
 }
 
-void print_force(std::ofstream& ofs_running,
-                 const UnitCell& cell,
-                 const std::string& name,
-                 const ModuleBase::matrix& force,
-                 bool ry)
+void print_force(
+    std::ofstream &ofs_running,
+    const UnitCell &cell,
+    const std::string &name,
+    const ModuleBase::matrix &force,
+    bool ry)
 {
-    // this is a magic number, mohan note 2025-06-22
-    const double output_acc = 1.0e-8;
+    if (PARAM.inp.calculation == "md" && !PARAM.inp.test_force)
+    {
+        return;
+    }
+
+    // Apply the display cutoff in Ry/Bohr before converting to the requested output unit.
+    constexpr double output_acc = 1.0e-8;
     double fac = 1.0;
     if (!ry)
     {
@@ -246,108 +247,118 @@ void print_force(std::ofstream& ofs_running,
     std::vector<double> force_x;
     std::vector<double> force_y;
     std::vector<double> force_z;
-    std::string table;
-
-    ofs_running << "\n #" << name << "#" << std::endl;
+    atom_label.reserve(cell.nat);
+    force_x.reserve(cell.nat);
+    force_y.reserve(cell.nat);
+    force_z.reserve(cell.nat);
 
     std::vector<std::string> titles({"Atoms", "Force_x", "Force_y", "Force_z"});
     int iat = 0;
-    for (int it = 0; it < cell.ntype; it++)
+    for (int it = 0; it < cell.ntype; ++it)
     {
-        for (int ia = 0; ia < cell.atoms[it].na; ia++)
+        for (int ia = 0; ia < cell.atoms[it].na; ++ia)
         {
-            std::string atom_labels = cell.atoms[it].label + std::to_string(ia + 1);
-            double fx = std::abs(force(iat, 0)) > output_acc ? force(iat, 0) * fac : 0.0;
-            double fy = std::abs(force(iat, 1)) > output_acc ? force(iat, 1) * fac : 0.0;
-            double fz = std::abs(force(iat, 2)) > output_acc ? force(iat, 2) * fac : 0.0;
+            const std::string atom_labels = cell.atoms[it].label + std::to_string(ia + 1);
+            const double fx = std::abs(force(iat, 0)) > output_acc ? force(iat, 0) * fac : 0.0;
+            const double fy = std::abs(force(iat, 1)) > output_acc ? force(iat, 1) * fac : 0.0;
+            const double fz = std::abs(force(iat, 2)) > output_acc ? force(iat, 2) * fac : 0.0;
             atom_label.push_back(atom_labels);
             force_x.push_back(fx);
             force_y.push_back(fy);
             force_z.push_back(fz);
-            iat++;
+            ++iat;
         }
     }
-
-
-    FmtTable fmt(/*titles=*/titles, 
-                 /*nrows=*/atom_label.size(), 
-                 /*formats=*/{"%8s", "%20.10f", "%20.10f", "%20.10f"}, 
-                 /*indent*/1,
-                 {FmtTable::Align::RIGHT,FmtTable::Align::RIGHT});
-
-
+    FmtTable fmt(
+        /*titles=*/titles,
+        /*nrows=*/atom_label.size(),
+        /*formats=*/{"%8s", "%20.10f", "%20.10f", "%20.10f"},
+        /*indent*/ 1, {FmtTable::Align::RIGHT, FmtTable::Align::RIGHT});
     fmt << atom_label << force_x << force_y << force_z;
-    table = fmt.str();
-    ofs_running << table; 
+    ofs_running << "\n #" << name << "#\n" << fmt.str();
+}
 
-    if (PARAM.inp.test_force) 
-    { 
-        std::cout << table;
+void out_force_parts(
+    std::ofstream *log,
+    const UnitCell &cell,
+    const PWForceResult &result,
+    const bool &details)
+{
+    // Report the net-force treatment already applied by the physical force evaluator.
+    if (!result.shifted)
+    {
+        *log << " Notice: Atomic forces are not adjusted to enforce zero net force for gate fields, electric fields, "
+                "or RT-TDDFT!\n";
+    }
+
+    // Print each available contribution once in eV/Angstrom.
+    if (details)
+    {
+        print_force(*log, cell, "LOCAL    FORCE (eV/Angstrom)", result.local, false);
+        print_force(*log, cell, "NONLOCAL FORCE (eV/Angstrom)", result.nonlocal, false);
+        print_force(*log, cell, "NLCC     FORCE (eV/Angstrom)", result.core, false);
+        print_force(*log, cell, "ION      FORCE (eV/Angstrom)", result.ion, false);
+        print_force(*log, cell, "SCC      FORCE (eV/Angstrom)", result.scc, false);
+        if (result.field.nr > 0)
+        {
+            print_force(*log, cell, "RT FIELD FORCE (eV/Angstrom)", result.field, false);
+        }
+
+        const ModuleBase::matrix *extra[] = {
+            &result.vdw, &result.static_field, &result.gate, &result.solvent, &result.onsite, &result.pcc};
+        const char *labels[] = {"VDW      FORCE (eV/Angstrom)", "EFIELD   FORCE (eV/Angstrom)",
+            "GATEFIELD FORCE (eV/Angstrom)", "IMP_SOL  FORCE (eV/Angstrom)", "ONSITE_PROJ FORCE (eV/Angstrom)",
+            "PCC      FORCE (eV/Angstrom)"};
+        for (int i = 0; i < 6; ++i)
+        {
+            if (extra[i]->nr > 0)
+            {
+                print_force(*log, cell, labels[i], *extra[i], false);
+            }
+        }
     }
 }
 
-void print_force(std::ofstream& ofs, const MDCell& cell, const std::string& name)
+void out_force_pw(
+    std::ofstream *log,
+    const UnitCell &cell,
+    const PWForceResult &result,
+    const bool &details)
 {
-    const double output_acc = 1.0e-8;
-    const double force_unit = ModuleBase::Hartree_to_eV / ModuleBase::BOHR_TO_A;
-    const std::vector<LocalAtom>& owned_atoms = cell.owned_atoms();
-    const std::vector<std::string>& type_labels = cell.type_labels();
+    out_force_parts(log, cell, result, details);
+    print_force(*log, cell, "TOTAL-FORCE (eV/Angstrom)", result.total, false);
+    print_net_force(*log, result.net_force);
+}
 
-    const auto print_atom = [&ofs, &type_labels, output_acc, force_unit](const LocalAtom& atom) {
-        const std::string& label = type_labels[static_cast<std::size_t>(atom.type)];
-        const double fx = std::abs(atom.force.x) > output_acc ? atom.force.x * force_unit : 0.0;
-        const double fy = std::abs(atom.force.y) > output_acc ? atom.force.y * force_unit : 0.0;
-        const double fz = std::abs(atom.force.z) > output_acc ? atom.force.z * force_unit : 0.0;
-        ofs << std::setw(9) << label + std::to_string(atom.type_index + 1)
-            << std::setw(20) << std::fixed << std::setprecision(10) << fx
-            << std::setw(20) << fy << std::setw(20) << fz << std::endl;
-    };
+void print_net_force(std::ofstream &ofs, const ModuleBase::Vector3<double> &net_force)
+{
+    const double fac = ModuleBase::Ry_to_eV / ModuleBase::BOHR_TO_A;
+    const double net_x = net_force.x * fac;
+    const double net_y = net_force.y * fac;
+    const double net_z = net_force.z * fac;
+    const double drift = std::sqrt(net_x * net_x + net_y * net_y + net_z * net_z);
 
-#ifdef __MPI
-    int rank = 0;
-    int size = 1;
-    MPI_Comm_rank(cell.communicator(), &rank);
-    MPI_Comm_size(cell.communicator(), &size);
-    if (rank != 0)
+    // keep the scientific format local to this diagnostic
+    const std::ios::fmtflags old_flags = ofs.flags();
+    const std::streamsize old_precision = ofs.precision();
+    ofs << std::scientific << std::setprecision(4);
+    ModuleBase::GlobalFunc::OUT(ofs, "Net force vector (eV/Ang)", net_x, net_y, net_z);
+    ModuleBase::GlobalFunc::OUT(ofs, "Total drift (ev/Ang)", drift);
+    ofs.flags(old_flags);
+    ofs.precision(old_precision);
+}
+
+void print_stress(
+    const std::string &name,
+    const ModuleBase::matrix &scs,
+    const bool screen,
+    const bool ry,
+    std::ofstream &ofs)
+{
+    if (PARAM.inp.calculation == "md")
     {
-        const int nowned_atoms = cell.owned_atoms().size();
-        MPI_Send(&nowned_atoms, 1, MPI_INT, 0, 0, cell.communicator());
-        for (const LocalAtom& atom : owned_atoms)
-        {
-            MPI_Send(&atom.type, 1, MPI_INT, 0, 1, cell.communicator());
-            MPI_Send(&atom.type_index, 1, MPI_INT64_T, 0, 2, cell.communicator());
-            MPI_Send(&atom.force.x, 3, MPI_DOUBLE, 0, 3, cell.communicator());
-        }
         return;
     }
-#endif
-
-    ofs << "\n #" << name << "#" << std::endl;
-    ofs << std::setw(9) << "Atoms" << std::setw(20) << "Force_x" << std::setw(20)
-        << "Force_y" << std::setw(20) << "Force_z" << std::endl;
-    for (const LocalAtom& atom : owned_atoms) print_atom(atom);
-
-#ifdef __MPI
-    for (int source = 1; source < size; ++source)
-    {
-        int nlocal = 0;
-        MPI_Recv(&nlocal, 1, MPI_INT, source, 0, cell.communicator(), MPI_STATUS_IGNORE);
-        for (int iat = 0; iat < nlocal; ++iat)
-        {
-            LocalAtom atom;
-            MPI_Recv(&atom.type, 1, MPI_INT, source, 1, cell.communicator(), MPI_STATUS_IGNORE);
-            MPI_Recv(&atom.type_index, 1, MPI_INT64_T, source, 2, cell.communicator(), MPI_STATUS_IGNORE);
-            MPI_Recv(&atom.force.x, 3, MPI_DOUBLE, source, 3, cell.communicator(), MPI_STATUS_IGNORE);
-            print_atom(atom);
-        }
-    }
-#endif
-}
-
-void print_stress(const std::string& name, const ModuleBase::matrix& scs, 
-  const bool screen, const bool ry, std::ofstream &ofs)
-{
-    const double output_acc = 1.0e-8;
     double unit_transform = 1;
     std::string title = name;
     std::string unit = "";
@@ -382,54 +393,56 @@ void print_stress(const std::string& name, const ModuleBase::matrix& scs,
 
     double pressure = (scs(0, 0) + scs(1, 1) + scs(2, 2)) / 3.0 * unit_transform;
 
-    FmtTable fmt(/*titles=*/titles, 
-                 /*nrows=*/3, 
-                 /*formats=*/{"%20.10f", "%20.10f", "%20.10f"}, 
-                 /*indent*/1,
-                 {FmtTable::Align::RIGHT,FmtTable::Align::RIGHT});
-
+    FmtTable fmt(
+        /*titles=*/titles,
+        /*nrows=*/3,
+        /*formats=*/{"%20.10f", "%20.10f", "%20.10f"},
+        /*indent*/ 1, {FmtTable::Align::RIGHT, FmtTable::Align::RIGHT});
 
     fmt << stress_x << stress_y << stress_z;
     table = fmt.str();
     ofs << table;
-    if (name == "TOTAL-STRESS" && PARAM.inp.calculation != "md")
+    if (name == "TOTAL-STRESS")
     {
-        ofs << " #TOTAL-PRESSURE# (EXCLUDE KINETIC PART OF IONS): " << std::fixed 
-                             << std::setprecision(6) << pressure << unit
-                             << std::endl;
+        ofs << " #TOTAL-PRESSURE# (EXCLUDE KINETIC PART OF IONS): " << std::fixed << std::setprecision(6) << pressure
+            << unit << std::endl;
     }
     if (screen)
     {
         std::cout << table;
         if (name == "TOTAL-STRESS")
         {
-            std::cout << " TOTAL-PRESSURE (EXCLUDE KINETIC PART OF IONS): " << std::fixed 
-                      << std::setprecision(6) << pressure << unit
-                      << std::endl;
+            std::cout << " TOTAL-PRESSURE (EXCLUDE KINETIC PART OF IONS): " << std::fixed << std::setprecision(6)
+                      << pressure << unit << std::endl;
         }
     }
     return;
 }
 
-void write_head(std::ofstream& ofs, const int& istep, const int& iter, const std::string& basisname)
+void write_head(
+    std::ofstream &ofs,
+    const int &istep,
+    const int &iter,
+    const std::string &basisname)
 {
     ofs << std::right;
     ofs << "\n";
-    ofs << " ++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++"<< std::endl;
-    ofs << " --> #ION MOVE#" << std::setw(10) << istep+1
-        << "  #ELEC ITER#" << std::setw(10) << iter << "\n"; 
-    ofs << " ++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++"<< std::endl;
-
+    ofs << " ++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++" << std::endl;
+    ofs << " --> #ION MOVE#" << std::setw(10) << istep + 1 << "  #ELEC ITER#" << std::setw(10) << iter << "\n";
+    ofs << " ++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++" << std::endl;
 }
-void write_head_td(std::ofstream& ofs, const int& istep, const int& estep, const int& iter, const std::string& basisname)
+void write_head_td(
+    std::ofstream &ofs,
+    const int &istep,
+    const int &estep,
+    const int &iter,
+    const std::string &basisname)
 {
     ofs << std::right;
     ofs << "\n";
-    ofs << " ++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++"<< std::endl;
-    ofs << " --> #ION MOVE#" << std::setw(10) << istep+1
-        << " #ELEC PROP#" << std::setw(10) << estep+1
-        << "  #ELEC ITER#" << std::setw(10) << iter << "\n"; 
-    ofs << " ++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++"<< std::endl;
-
+    ofs << " ++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++" << std::endl;
+    ofs << " --> #ION MOVE#" << std::setw(10) << istep + 1 << " #ELEC PROP#" << std::setw(10) << estep + 1
+        << "  #ELEC ITER#" << std::setw(10) << iter << "\n";
+    ofs << " ++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++" << std::endl;
 }
-}// namespace ModuleIO
+} // namespace ModuleIO

@@ -32,7 +32,7 @@ namespace LR
         ModuleBase::timer::start("OperatorLRHxc", "act_with_shared_density");
 
         const int& sl = ispin_ks[0];
-        const auto psil_ks = LR_Util::get_psi_spin(psi_ks, sl, nk);
+        const psi::Psi<T> psil_ks = LR_Util::get_psi_spin(psi_ks, sl, nk);
 
         if (density_cache.count(&this->DM_trans) == 0)
         {
@@ -44,9 +44,9 @@ namespace LR
         // ========================= end grid calculation ===========================
 
         // V(R)->V(k) 
-        std::vector<ct::Tensor> v_hxc_2d(nk, LR_Util::newTensor<T>({ pmat.get_col_size(), pmat.get_row_size() }));
-        for (auto& v : v_hxc_2d) v.zero();
-        int nrow = ModuleBase::GlobalFunc::IS_COLUMN_MAJOR_KS_SOLVER(PARAM.inp.ks_solver) ? this->pmat.get_row_size() : this->pmat.get_col_size();
+        std::vector<ct::Tensor> v_hxc_2d(nk, LR_Util::newTensor<T>({ pmat.para_2d().ncloc(), pmat.para_2d().nrloc() }));
+        for (container::Tensor& v : v_hxc_2d) v.zero();
+        int nrow = ModuleBase::GlobalFunc::IS_COLUMN_MAJOR_KS_SOLVER(PARAM.inp.ks_solver) ? this->pmat.para_2d().nrloc() : this->pmat.para_2d().ncloc();
         for (int ik = 0;ik < nk;++ik) { folding_HR(*this->hR, v_hxc_2d[ik].data<T>(), this->kv.kvec_d[ik], nrow, 1); }  // V(R) -> V(k)
         // LR_Util::print_HR(*this->hR, this->ucell.nat, "4.VR");
         // if (this->first_print)
@@ -58,14 +58,14 @@ namespace LR
         {
         case MO_TO_AO_TYPE::CC_vo:  //[AX]^{Hxc}_{ai}=\sum_{\mu,\nu}c^*_{\mu,a}V^{Hxc}_{\mu,\nu}c_{\nu,i}
 #ifdef __MPI
-            ao_to_mo_pblas(v_hxc_2d, this->pmat, psil_ks, this->pc, this->naos, this->nocc[sl], this->nvirt[sl], this->pX[sl], hpsi, /*add_on=*/true, LR_Util::MO_TYPE::VO, this->factor_);
+            ao_to_mo_pblas(v_hxc_2d, this->pmat.para_2d(), psil_ks, this->pc, this->naos, this->nocc[sl], this->nvirt[sl], this->pX[sl], hpsi, /*add_on=*/true, LR_Util::MO_TYPE::VO, this->factor_);
 #else
             ao_to_mo_blas(v_hxc_2d, psil_ks, this->nocc[sl], this->nvirt[sl], hpsi, /*add_on=*/true, LR_Util::MO_TYPE::VO, this->factor_);
 #endif
             break;
         case MO_TO_AO_TYPE::CC_oo:  //[AX]^{Hxc}_{ij}=\sum_{\mu,\nu}c^*_{\mu,i}V^{Hxc}_{\mu,\nu}c_{\nu,j}
 #ifdef __MPI
-            ao_to_mo_pblas(v_hxc_2d, this->pmat, psil_ks, this->pc, this->naos, this->nocc[sl], this->nvirt[sl], this->pX[sl], hpsi, /*add_on=*/true, LR_Util::MO_TYPE::OO, this->factor_);
+            ao_to_mo_pblas(v_hxc_2d, this->pmat.para_2d(), psil_ks, this->pc, this->naos, this->nocc[sl], this->nvirt[sl], this->pX[sl], hpsi, /*add_on=*/true, LR_Util::MO_TYPE::OO, this->factor_);
 #else
             ao_to_mo_blas(v_hxc_2d, psil_ks, this->nocc[sl], this->nvirt[sl], hpsi, /*add_on=*/true, LR_Util::MO_TYPE::OO, this->factor_);
 #endif
@@ -73,9 +73,9 @@ namespace LR
         case MO_TO_AO_TYPE::CXC:
         {
 #ifdef __MPI
-            CVCX_virt_pblas(v_hxc_2d, this->pmat, psil_ks, this->pc, psi_in, this->pX[sl],
+            CVCX_virt_pblas(v_hxc_2d, this->pmat.para_2d(), psil_ks, this->pc, psi_in, this->pX[sl],
                 this->naos, this->nocc[sl], this->nvirt[sl], hpsi, /*add_on=*/true, this->factor_);
-            CVCX_occ_pblas(v_hxc_2d, this->pmat, psil_ks, this->pc, psi_in, this->pX[sl],
+            CVCX_occ_pblas(v_hxc_2d, this->pmat.para_2d(), psil_ks, this->pc, psi_in, this->pX[sl],
                 this->naos, this->nocc[sl], this->nvirt[sl], hpsi, /*add_on=*/true, -this->factor_);
 #else
             CVCX_virt_blas(v_hxc_2d, psil_ks, psi_in, this->naos, this->nocc[sl], this->nvirt[sl], hpsi, /*add_on=*/true, this->factor_);
@@ -85,7 +85,7 @@ namespace LR
         }
         case MO_TO_AO_TYPE::CXC_o:
 #ifdef __MPI
-            CVCX_occ_pblas(v_hxc_2d, this->pmat, psil_ks, this->pc, psi_in, this->pX[sl],
+            CVCX_occ_pblas(v_hxc_2d, this->pmat.para_2d(), psil_ks, this->pc, psi_in, this->pX[sl],
                 this->naos, this->nocc[sl], this->nvirt[sl], hpsi, /*add_on=*/true, this->factor_);
 #else
             CVCX_occ_blas(v_hxc_2d, psil_ks, psi_in, this->naos, this->nocc[sl], this->nvirt[sl], hpsi, /*add_on=*/true, this->factor_);
@@ -113,13 +113,13 @@ namespace LR
         // \f[ \tilde{\rho}(r)=\sum_{\mu_j, \mu_b}\tilde{\rho}_{\mu_j,\mu_b}\phi_{\mu_b}(r)\phi_{\mu_j}(r) \f]
         // For a fixed input spin, rho is shared by both output-spin kernels.
         const int nrxx = this->pot.lock()->nrxx;
-        auto& density = density_cache[&this->DM_trans];
+        std::vector<std::vector<double>>& density = density_cache[&this->DM_trans];
         if (density.empty())
         {
             const std::vector<double> zeros(nrxx, 0.0);
             density.assign(1, zeros);  // nspin=1 for transition density
             double* rho = density[0].data();
-            const auto& dmr = this->DM_trans.get_dmr_vec();
+            const std::vector<hamilt::HContainer<double>*>& dmr = this->DM_trans.get_dmr_vec();
             ModuleGint::cal_gint_rho(dmr, 1, &rho, false);
         }
         // 3. v_hxc = f_hxc * rho_trans, evaluated separately for each output spin
@@ -143,7 +143,7 @@ namespace LR
         // \f[ \tilde{\rho}(r)=\sum_{\mu_j, \mu_b}\tilde{\rho}_{\mu_j,\mu_b}\phi_{\mu_b}(r)\phi_{\mu_j}(r) \f]
         const int nrxx = this->pot.lock()->nrxx;
         const int nparts = nk > 1 ? 2 : 1; // real; also imaginary for multi-k
-        auto& density = density_cache[&this->DM_trans];
+        std::vector<std::vector<double>>& density = density_cache[&this->DM_trans];
         if (density.empty())
         {
             module_dm::DensityMatrix<std::complex<double>, double> dm_real_imag(&pmat, 1, kv.kvec_d, nk);
@@ -156,7 +156,7 @@ namespace LR
                 LR_Util::get_DMR_real_imag_part(this->DM_trans, dm_real_imag, part);
                 // nspin=1 for each real/imaginary transition-density component
                 double* rho = density[ipart].data();
-                const auto& dmr = dm_real_imag.get_dmr_vec();
+                const std::vector<hamilt::HContainer<double>*>& dmr = dm_real_imag.get_dmr_vec();
                 ModuleGint::cal_gint_rho(dmr, 1, &rho, false);
             }
         }

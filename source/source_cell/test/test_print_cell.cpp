@@ -50,7 +50,7 @@ TEST_F(PrintCellTest, PrintSTRU_nspin1)
     std::string fn = "C1H2_STRU_nspin1";
 
     unitcell::print_stru_file(*ucell, ucell->atoms, ucell->latvec,
-                              fn, "", 1, false, false, false, false, 0, ModuleBase::matrix(), false);
+                              fn, "", 1, false, false, false, false, 0, ModuleBase::matrix(), false, false);
     std::ifstream ifs;
     ifs.open(fn);
     std::string str((std::istreambuf_iterator<char>(ifs)), std::istreambuf_iterator<char>());
@@ -93,7 +93,7 @@ TEST_F(PrintCellTest, PrintSTRU_zero_force_computed)
     force.zero_out();
 
     unitcell::print_stru_file(*ucell, ucell->atoms, ucell->latvec,
-                              fn, "", 2, false, false, false, false, 0, force, true);
+                              fn, "", 2, false, false, false, false, 0, force, true, false);
     std::ifstream ifs;
     ifs.open(fn);
     std::string str((std::istreambuf_iterator<char>(ifs)), std::istreambuf_iterator<char>());
@@ -116,7 +116,7 @@ TEST_F(PrintCellTest, PrintSTRU_force_matrix_without_flag)
     force(0, 0) = 0.1; force(0, 1) = 0.2; force(0, 2) = 0.3;
 
     unitcell::print_stru_file(*ucell, ucell->atoms, ucell->latvec,
-                              fn, "", 2, false, false, false, false, 0, force, false);
+                              fn, "", 2, false, false, false, false, 0, force, false, false);
     std::ifstream ifs;
     ifs.open(fn);
     std::string str((std::istreambuf_iterator<char>(ifs)), std::istreambuf_iterator<char>());
@@ -133,7 +133,7 @@ TEST_F(PrintCellTest, PrintSTRU_nspin2_no_force)
     std::string fn = "C1H2_STRU_nspin2";
 
     unitcell::print_stru_file(*ucell, ucell->atoms, ucell->latvec,
-                              fn, "", 2, true, false, false, false, 0, ModuleBase::matrix(), false);
+                              fn, "", 2, true, false, false, false, 0, ModuleBase::matrix(), false, false);
     std::ifstream ifs;
     ifs.open(fn);
     std::string str((std::istreambuf_iterator<char>(ifs)), std::istreambuf_iterator<char>());
@@ -165,7 +165,7 @@ TEST_F(PrintCellTest, PrintSTRU_nspin2_with_mag)
     ucell->atoms[1].mag[0] = -0.5;  // H1
     ucell->atoms[1].mag[1] = 2.0;   // H2
     unitcell::print_stru_file(*ucell, ucell->atoms, ucell->latvec,
-                              fn, "", 2, false, false, false, false, 0, ModuleBase::matrix(), false);
+                              fn, "", 2, false, false, false, false, 0, ModuleBase::matrix(), false, false);
     std::ifstream ifs;
     ifs.open(fn);
     std::string str((std::istreambuf_iterator<char>(ifs)), std::istreambuf_iterator<char>());
@@ -197,7 +197,7 @@ TEST_F(PrintCellTest, PrintSTRU_nspin2_mulliken)
     ucell->atomic_magnetism.scf_converged = true;
     ucell->atomic_magnetism.values = {{-1, 0.5}, {-1, 0.4}, {-1, 0.3}};
     unitcell::print_stru_file(*ucell, ucell->atoms, ucell->latvec,
-                              fn, "", 2, false, true, true, true, 0, ModuleBase::matrix(), false);
+                              fn, "", 2, false, true, true, true, 0, ModuleBase::matrix(), false, false);
     std::ifstream ifs;
     ifs.open(fn);
     std::string str((std::istreambuf_iterator<char>(ifs)), std::istreambuf_iterator<char>());
@@ -226,7 +226,7 @@ TEST_F(PrintCellTest, PrintSTRU_nspin4_initial_mag)
     ucell->atoms[1].m_loc_[0].set(0.0, 1.0, 0.0);   // H1
     ucell->atoms[1].m_loc_[1].set(0.0, 0.0, 1.0);   // H2
     unitcell::print_stru_file(*ucell, ucell->atoms, ucell->latvec,
-                              fn, "", 4, false, false, false, false, 0, ModuleBase::matrix(), false);
+                              fn, "", 4, false, false, false, false, 0, ModuleBase::matrix(), false, false);
     std::ifstream ifs;
     ifs.open(fn);
     std::string str((std::istreambuf_iterator<char>(ifs)), std::istreambuf_iterator<char>());
@@ -255,7 +255,7 @@ TEST_F(PrintCellTest, PrintSTRU_nspin4_mulliken)
     ucell->atomic_magnetism.scf_converged = true;
     ucell->atomic_magnetism.values = {{-1, 0.5, 0.1, 0.2}, {-1, 0.4, 0.3, 0.4}, {-1, 0.3, 0.5, 0.6}};
     unitcell::print_stru_file(*ucell, ucell->atoms, ucell->latvec,
-                              fn, "", 4, false, true, false, false, 0, ModuleBase::matrix(), false);
+                              fn, "", 4, false, true, false, false, 0, ModuleBase::matrix(), false, false);
     std::ifstream ifs;
     ifs.open(fn);
     std::string str((std::istreambuf_iterator<char>(ifs)), std::istreambuf_iterator<char>());
@@ -282,7 +282,7 @@ TEST_F(PrintCellTest, PrintSTRU_with_force)
     force(2, 0) = 0.05; force(2, 1) = 0.15; force(2, 2) = -0.25; // H2
 
     unitcell::print_stru_file(*ucell, ucell->atoms, ucell->latvec,
-                              fn, "", 2, false, false, false, false, 0, force, true);
+                              fn, "", 2, false, false, false, false, 0, force, true, false);
     std::ifstream ifs;
     ifs.open(fn);
     std::string str((std::istreambuf_iterator<char>(ifs)), std::istreambuf_iterator<char>());
@@ -414,7 +414,7 @@ TEST_F(PrintCellTest, OnsiteSnapshotWritesActualMomentsForConstrainedAtoms)
     const std::string filename = testing::TempDir() + "onsite_snapshot.STRU";
     const ModuleBase::matrix force;
     unitcell::print_stru_file(*ucell, ucell->atoms, ucell->latvec,
-                             filename, "", 4, false, true, false, false, 0, force, false);
+                             filename, "", 4, false, true, false, false, 0, force, false, false);
     std::ifstream file(filename);
     const std::string text((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
     EXPECT_THAT(text, testing::HasSubstr("source=onsite, step=3, SCF_converged=true"));
@@ -470,7 +470,7 @@ TEST_F(PrintCellTest, CollinearSnapshotWritesActualConstrainedMoment)
     const std::string filename = testing::TempDir() + "constrained_collinear_snapshot.STRU";
     const ModuleBase::matrix force;
     unitcell::print_stru_file(*ucell, ucell->atoms, ucell->latvec,
-                             filename, "", 2, false, true, false, false, 0, force, false);
+                             filename, "", 2, false, true, false, false, 0, force, false, false);
     std::ifstream file(filename);
     const std::string text((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
     EXPECT_THAT(text, testing::HasSubstr("mag -0.7000 sc 0 0 1"));
@@ -506,7 +506,7 @@ TEST_F(PrintCellTest, InvalidAndUnevaluatedSnapshotsFallBackExplicitly)
             ucell->atomic_magnetism = AtomicMagnetism{}; // proposed, unevaluated geometry
         }
         unitcell::print_stru_file(*ucell, ucell->atoms, ucell->latvec,
-                                 filename, "", 2, false, true, false, false, 0, force, false);
+                                 filename, "", 2, false, true, false, false, 0, force, false, false);
         std::ifstream file(filename);
         const std::string text((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
         EXPECT_THAT(text, testing::HasSubstr("computed result unavailable for this geometry"));
@@ -528,7 +528,7 @@ TEST_F(PrintCellTest, UnconvergedSnapshotIsNotLabelledConverged)
     const ModuleBase::matrix force;
     const std::string header = "# version\n# time\n# step\n# stress\n# stress\n# stress\n# NOTE: evaluated\n";
     unitcell::print_stru_file(*ucell, ucell->atoms, ucell->latvec,
-                             filename, header, 2, false, true, false, false, 0, force, false);
+                             filename, header, 2, false, true, false, false, 0, force, false, false);
     std::ifstream file(filename);
     const std::string text((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
     const auto species = text.find("ATOMIC_SPECIES");
@@ -538,4 +538,39 @@ TEST_F(PrintCellTest, UnconvergedSnapshotIsNotLabelledConverged)
     EXPECT_THAT(text, testing::HasSubstr("mag -0.7000"));
     file.close();
     std::remove(filename.c_str());
+}
+
+// ---------------------------------------------------------------------------
+// STRU append flag: append=true accumulates successive structures in one file.
+// ---------------------------------------------------------------------------
+TEST_F(PrintCellTest, STRUAppend)
+{
+    UcellTestPrepare utp = UcellTestLib["C1H2-Index"];
+    ucell = utp.SetUcellInfo();
+    const std::string fn = "STRU_append_test";
+
+    // First call: append=false -> create/truncate.
+    unitcell::print_stru_file(*ucell, ucell->atoms, ucell->latvec,
+                              fn, "", 1, false, false, false, false, 0, ModuleBase::matrix(), false,
+                              /*append=*/false);
+    // Second call: append=true -> accumulate into same file.
+    unitcell::print_stru_file(*ucell, ucell->atoms, ucell->latvec,
+                              fn, "", 1, false, false, false, false, 0, ModuleBase::matrix(), false,
+                              /*append=*/true);
+
+    std::ifstream ifs(fn);
+    std::string str((std::istreambuf_iterator<char>(ifs)),
+                    std::istreambuf_iterator<char>());
+    ifs.close();
+    // Two STRU blocks -> two ATOMIC_SPECIES markers.
+    int occurrences = 0;
+    size_t pos = 0;
+    while ((pos = str.find("ATOMIC_SPECIES", pos)) != std::string::npos)
+    {
+        ++occurrences;
+        pos += 14;
+    }
+    EXPECT_EQ(occurrences, 2);
+
+    remove(fn.c_str());
 }

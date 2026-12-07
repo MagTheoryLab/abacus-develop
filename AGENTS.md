@@ -2,9 +2,10 @@
 
 This file is the entry point for AI agents, automated review tools, and human
 contributors who want the short operational version of the ABACUS development
-rules. Read the complete governance document before making or reviewing changes:
+rules. Read the complete governance documents before making or reviewing changes:
 
-- `docs/developers_guide/agent_governance.md`
+- [ABACUS Agent Governance](docs/developers_guide/agent_governance.md)
+- [CMake Build Guidelines](docs/developers_guide/cmake_guidelines.md)
 
 ## Required Baseline
 
@@ -15,7 +16,9 @@ rules. Read the complete governance document before making or reviewing changes:
      explain the remaining global usage.
   2. Do not hide workflow switches in mutable member variables that can be
      changed from multiple places.
-  3. Keep header dependencies minimal.
+  3. Keep header dependencies clean and explicit; avoid unnecessary includes,
+     and do not replace `#include` directives with forward declarations just to
+     avoid header include warnings.
   4. Avoid adding `.hpp` implementation headers or propagating them through
      other headers unless there is a narrow reason.
   5. Do not add default arguments to existing interfaces; update call sites or
@@ -36,11 +39,25 @@ rules. Read the complete governance document before making or reviewing changes:
       arguments (see `Relax_Criteria` and `K_Vectors::read_kpoints`). Where the
       test genuinely needs internal state, add a public `const` observer, or an
       explicit `friend class XxxTest;` on the class under test.
-  11. New unit test source files shall be named `test_<module_name>.cpp`,
-      matching the source file they exercise. For example, the test for
-      `rhog_io.cpp` shall be `test_rhog_io.cpp`. This naming keeps the
-      file-to-test relationship discoverable and consistent across the
-      repository. Historical tests are not required to be renamed.
+  11. Unit tests under `source/` live in a directory named `unittests/`, and
+      their source files are named `test_<module_name>.cpp`, matching the
+      source file they exercise. For example, the test for `rhog_io.cpp`
+      shall be `unittests/test_rhog_io.cpp`. The governance checker
+      **blocks**:
+      - adding any file (tests, headers, data, `CMakeLists.txt`) to a legacy
+        test directory such as `test/`, `tests/`, `test_serial/`,
+        `test_parallel/`, `test_gpu/`; modifying a `.cpp`/`.cu` there blocks
+        too, so a touched legacy test must be migrated into `unittests/`.
+        Deleting files and editing a legacy `CMakeLists.txt`, header, or data
+        file stays allowed, so legacy directories can shrink;
+      - a `.c`/`.cc`/`.cpp`/`.cxx`/`.cu` file added or modified directly in
+        `unittests/` whose name does not start with `test_`. Headers
+        (`.h`/`.hpp`/`.cuh`) are free-named, so mocks and shared helpers go
+        into headers;
+      - any code file (sources or headers) in a subdirectory of `unittests/`.
+        Subdirectories, with any name and depth, hold test data only.
+      Whether the name after `test_` matches the file under test is checked
+      in review, not by the checker.
   12. Place `ModuleBase::timer::start`/`end` at the beginning and end of a
       function, not around isolated statements inside the function body. Use
       the enclosing function name (or constructor name) as the timer label so
@@ -79,6 +96,29 @@ rules. Read the complete governance document before making or reviewing changes:
       guards and `#ifdef`/`#ifndef` usages of existing macros are exempt.
   21. Do not initialize member variables from `PARAM` in `.h`/`.hpp`
       files; pass the value through the constructor or a setter instead.
+  22. Print ionic-step indices one-based (starting from 1) in user-facing
+      output files, matching the `g{N}` filename suffix convention; do not
+      write zero-based step counters such as `STEP: 0` into output files.
+  23. Use Autotest cases for integration tests. Standalone `add_test()` drivers
+      require a check Autotest cannot express, a PR rationale, and compliance
+      with "Integration Test Drivers" in the governance document. Autotest
+      helpers are unaffected.
+  24. Follow `docs/developers_guide/cmake_guidelines.md` for all CMake edits:
+      format changed CMake files with `cmake-format` (enforced on PR diffs by
+      CI); do not introduce removed variables/macros (`${math_libs}`,
+      `USE_LIBXC`, `ENABLE_RAPIDJSON`, `ENABLE_LIBCOMM`) or
+      `remove_definitions()`; do not add directory-scoped commands
+      (`add_definitions`, `add_compile_definitions`, `add_compile_options`,
+      `include_directories`, `link_directories`, `link_libraries`) or package
+      discovery (`find_package`, `find_library`) under `source/`; stage
+      unit-test scripts/data with `abacus_copy_test_files()` instead of
+      `install()` or `file(COPY ...)`; and keep `_abacus_feature_definitions`,
+      `abacus_add_target_compile_requirements()`, and
+      `cmake/CollectBuildInfoVars.cmake` in sync when adding options or
+      external dependencies.
+  25. Do not use `auto` in C++ variable, loop, or return-type declarations;
+      write explicit types instead so code stays self-documenting during
+      review and debugging.
 - Use LF line endings for text files. Only `.bat` and `.cmd` files may use CRLF.
 - Keep source file additions deterministic: update the relevant `CMakeLists.txt`
   or explain why the file is generated or included indirectly.
@@ -97,6 +137,11 @@ rules. Read the complete governance document before making or reviewing changes:
 
 - Core C++ implementation lives under `source/`; source additions must be wired
   through the relevant `CMakeLists.txt`.
+- Each module directory under `source/` (e.g., `source/source_esolver/`,
+  `source/source_io/`) may carry its own `AGENTS.md` describing module-specific
+  design constraints and conventions. When working inside such a directory,
+  read and follow its `AGENTS.md` in addition to this file; the module-level
+  rules refine, but never override, this root file.
 - INPUT parsing and help metadata live under `source/source_io/`; user-facing
   INPUT reference is generated from that metadata during the documentation
   build.
@@ -153,7 +198,9 @@ When splitting a function into a new `.cpp`, if its callers span LCAO and PW, pu
 - Semantic questions such as module ownership, member-variable workflow state,
   test sufficiency, and exception approval require human review.
 - Exceptions must be recorded in the PR with reason, scope, risk, and a follow-up
-  cleanup plan.
+  cleanup plan, using the `### Governance Exception` template. CI downgrades a
+  covered blocker to a warning only after a maintainer applies the
+  `governance-exception-approved` label.
 - After a refactor, propose brief lessons worth recording in this file, then
   ask the developer whether to write them in; be cautious and skip unclear
   or unverified lessons.
@@ -166,6 +213,12 @@ When splitting a function into a new `.cpp`, if its callers span LCAO and PW, pu
 - Extract a base-class nested-vector member in three steps (hold + forward,
   switch writers, delete legacy) so no commit mixes old-storage writes with
   new-storage reads.
+- Keep MD geometry output separate from restart checkpoints. A restart STRU
+  must retain atomic velocities and a step marker matching Restart_md.txt;
+  ordinary MD STRU files carry per-atom forces and velocities for analysis.
+- Sort distributed trajectory output by stable atom identity, not MPI rank or
+  local storage order; check for duplicate and missing atom indices before
+  writing each frame.
 
 ## Local Commands
 
@@ -202,7 +255,7 @@ full mixed-line-ending hook only for intentional repository-wide normalization.
 
 - Confirm the PR body states exact commands run, whether they passed or failed,
   and why any expected check could not be run.
-- Keep warning rationales concrete. For example, a header include warning can be
-  acceptable when the header owns a value member that requires the complete type.
+- Keep warning rationales concrete. For example, a header include warning is
+  acceptable when the header uses types declared in that header directly.
 - Keep historical-debt notes separate from new deterministic errors introduced
   by the PR.

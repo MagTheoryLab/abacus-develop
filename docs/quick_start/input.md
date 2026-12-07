@@ -6,6 +6,23 @@ The following files are the central input files for ABACUS. Before executing the
 
 The `INPUT` file contains parameters that control the type of calculation as well as a variety of settings.
 
+By default, ABACUS reads `INPUT` in the current working directory. Use
+`abacus -in cases/INPUT.alt` (or `--input`) to select a different file, including
+an absolute path. This selects only the INPUT file: relative `stru_file`,
+`kpoint_file`, `pseudo_dir`, `orbital_dir`, restart paths, and output paths still
+resolve from the working directory. For example, when run from a directory
+containing `STRU` and `KPT`, `abacus -in cases/INPUT.alt` uses those working-directory
+files unless the selected INPUT specifies other paths. The selected INPUT path is
+recorded in the running log. Its parameter summary uses only the filename inside
+the output directory, for example `OUT.<suffix>/INPUT.alt.info`.
+
+The repeatable `-p/--parameter <name> <value>` option currently parses and stores
+variables but **does not apply them to INPUT** (PART I). A run using this option
+prints a warning. Duplicate names keep the last value; names must be nonempty
+and must not start with a digit. Negative values are accepted. Variable
+substitution is reserved for PART II; set calculation parameters in the selected
+INPUT file in the meantime.
+
 Below is an example `INPUT` file with some of the most important parameters that need to be set:
 
 ```text
@@ -39,14 +56,14 @@ In the above example, the meanings of the parameters are:
 - `pseudo_dir` : the directory where pseudopotential files are provided.
 - `orbital_dir` : the directory where orbital files are provided.
 - `ecutwfc` : the plane-wave energy cutoff for the wave function expansion (UNIT: Rydberg).
-- `scf_thr` : the threshold for the convergence of charge density (UNIT: Rydberg for PW, dimensionless for LCAO), we recommend `1e-7` for LCAO and `1e-9` for PW basis.
+- `scf_thr` : the threshold for the convergence of charge density (UNIT: Rydberg for PW, dimensionless for LCAO), we recommend `1e-7` for LCAO and `1e-9` for PW basis. Note that for plane-wave **nscf** calculations, `scf_thr` also controls the diagonalization (eigenvalue) convergence: the threshold `diag_ethr` is taken as `0.1*scf_thr/nelec` (clamped to `[1e-13, 1e-2]`). A loose `scf_thr` can therefore leave the band eigenvalues under-converged, so tighten it (e.g. `1e-9` or smaller) when converged band energies are needed.
 - `basis_type` : the type of basis set for expanding the electronic wave functions, one can set lcao or pw.
 - `calculation` : the type of calculation to be performed by ABACUS
 - `out_chg` : setting for output the charge density in real space grid, -1 for no output, 0 for binary output, 1 for binary and cube output.
 
 For a complete list of input parameters, please consult this [instruction](../advanced/input_files/input-main.md).
 
-> **Note:** Users cannot change the filename "INPUT" to other names. Boolean paramerters such as `out_chg` can be set by using `True` and `False`, `1` and `0`, or `T` and `F`. It is case insensitive so that other preferences such as `true` and `false`, `TRUE` and `FALSE`, and `t` and `f` for setting boolean values are also supported. Specifically for the `out_chg`, `-1` option is also available, which means turn off the checkpoint of charge density in binary (always dumped in `OUT.{suffix}`, whose name ends with `CHARGE-DENSITY.restart`). Some parameters controlling the output also support a second option to control the output precision, e.g., `out_chg 1 8` will output the charge density on realspace grid with 8 digits after the decimal point.
+> **Note:** Boolean parameters such as `out_chg` can be set by using `True` and `False`, `1` and `0`, or `T` and `F`. It is case insensitive so that other preferences such as `true` and `false`, `TRUE` and `FALSE`, and `t` and `f` for setting boolean values are also supported. Specifically for the `out_chg`, `-1` option is also available, which means turn off the checkpoint of charge density in binary (always dumped in `OUT.{suffix}`, whose name ends with `CHARGE-DENSITY.restart`). Some parameters controlling the output also support a second option to control the output precision, e.g., `out_chg 1 8` will output the charge density on realspace grid with 8 digits after the decimal point.
 
 ## Getting Help with Parameters
 

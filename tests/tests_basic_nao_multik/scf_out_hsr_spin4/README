@@ -1,0 +1,3 @@
+Test out_hsr=1 and out_mat_r=1 for nspin=4.
+System C1 (1 atom); calc=scf, nspin=4, symmetry=1, ecutwfc=20, Gamma 2x1x1.
+Files - refs: hrs1_nao.csr.ref, result.ref, rrx_nao.csr.ref, rry_nao.csr.ref, rrz_nao.csr.ref, sr_nao.csr.ref.

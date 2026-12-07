@@ -5,8 +5,9 @@
 #include "source_hsolver/hs_matrix.h"
 #include "source_basis/module_ao/parallel_orbitals.h"
 
-#include "source_estate/module_charge/charge.h" // mohan add 20251024
+#include "source_estate/module_charge/charge.h"
 #include "source_estate/module_dm/density_matrix.h" // mohan add 20251103
+#include "source_hamilt/module_hcontainer/hcontainer.h"
 
 #include <memory>
 #include <vector>
@@ -23,6 +24,8 @@ template <typename TK>
 class HSolverLCAO
 {
   public:
+    using DmToRho = double (*)(std::vector<hamilt::HContainer<double>*>&, int, Charge*, double, double, bool);
+
     HSolverLCAO(const Parallel_Orbitals* ParaV_in,
                 const std::string method_in,
                 const int kpar_lcao_in,
@@ -31,13 +34,17 @@ class HSolverLCAO
                 const double nelec_in,
                 const bool use_gpu_in,
                 const int world_nproc_in,
-                const int world_rank_in);
+                const int world_rank_in,
+                const double overlap_cutoff_in);
     ~HSolverLCAO();
 
     HSolverLCAO(const HSolverLCAO&) = delete;
     HSolverLCAO& operator=(const HSolverLCAO&) = delete;
 
     /// @param hs supplies H(k) and S(k) of the Hamiltonian for each k point
+    /// Ordinary solvers update DMK/DMR and construct density unless skip_charge is set.
+    /// @param dm2rho required density builder supplied by the caller; never stored.
+    /// PEXSI constructs the density here while its DM/EDM buffers are alive.
     void solve(HSMatrix<TK>& hs,
                psi::Psi<TK>& psi,
                elecstate::ElecState* pes,
@@ -46,7 +53,8 @@ class HSolverLCAO
 			   const int nspin,
                const double omega, // current cell volume (ucell.omega), NOT rhopw->omega
                const bool use_k_owner_dmr,
-			   const bool skip_charge);
+			   const bool skip_charge,
+               DmToRho dm2rho);
 
     // The optional reference requests extra eigenvectors on the actual k owners.
     // Density and occupations still use the physical band count.
@@ -59,13 +67,16 @@ class HSolverLCAO
                double omega,
                bool use_k_owner_dmr,
                bool skip_charge,
-               LcaoRitzReference* reference);
+               LcaoRitzReference* reference,
+               DmToRho dm2rho);
 
   private:
     void hamiltSolvePsiK(ModuleBase::MatrixBlock<TK>& hk,
                          ModuleBase::MatrixBlock<TK>& sk,
                          psi::Psi<TK>& psi,
-                         double* eigenvalue); // for kpar_lcao == 1
+                         double* eigenvalue,
+                         int kpoint,
+                         const Parallel_Blkcyclic* pool);
 
     void parakSolve(HSMatrix<TK>& hs,
                     psi::Psi<TK>& psi,
@@ -87,13 +98,14 @@ class HSolverLCAO
     const int kpar_lcao; // number of pools for LCAO diagonalization
     const int nlocal;    // global dimension of the NAO Hamiltonian
     const int nbands;    // number of bands to be solved for
-    const double nelec;  // total number of electrons, only used by the pexsi branch
+    const double nelec;  // total number of electrons for density normalization and PEXSI
     const bool use_gpu;  // true if running on GPU, only used by the native-ELPA branch
     const int world_nproc;
     const int world_rank;
 
     struct SolveContext;
     std::unique_ptr<SolveContext> solve_context_;
+    const double overlap_cutoff;
 };
 
 } // namespace hsolver

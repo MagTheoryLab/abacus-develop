@@ -108,8 +108,8 @@ FoldingHrGpu::FoldingHrGpu(const HContainer<std::complex<double>>& hr,
 {
     ModuleBase::timer::start("FoldingHrGpu", "layout");
     auto& p = *impl_;
-    p.rows = hr.get_paraV()->get_row_size();
-    p.cols = hr.get_paraV()->get_col_size();
+    p.rows = hr.get_paraV()->para_2d().nrloc();
+    p.cols = hr.get_paraV()->para_2d().ncloc();
     index_size(size_t(p.rows) * p.cols);
     p.nk = index_size(kpoints.size());
     p.nvalues = 0;
@@ -169,7 +169,7 @@ void FoldingHrGpu::upload(const HContainer<std::complex<double>>& hr)
     ModuleBase::timer::start("FoldingHrGpu", "upload");
     auto& p = *impl_;
     if (hr.size_atom_pairs() != p.pairs.size()
-        || hr.get_paraV()->get_row_size() != p.rows || hr.get_paraV()->get_col_size() != p.cols)
+        || hr.get_paraV()->para_2d().nrloc() != p.rows || hr.get_paraV()->para_2d().ncloc() != p.cols)
         throw std::invalid_argument("GPU folding layout changed");
     const auto* wrapper = hr.get_wrapper();
     const auto wrapper_address = reinterpret_cast<std::uintptr_t>(wrapper);

@@ -2,7 +2,9 @@
 #include "efield.h"
 #include "gatefield.h"
 #include "pot_local.h"
+#include "pot_periodic_dipole.h"
 #include "pot_pcc.h"
+#include "pot_sccs.h"
 #include "pot_sep.h"
 #include "pot_surchem.h"
 #include "pot_xc.h"
@@ -20,8 +22,28 @@
 
 namespace elecstate
 {
+PotBase* Potential::make_sccs_pot(const Input_para& input, const SccsResume& resume)
+{
+    ModuleSccs::SccsConfig config;
+    ModuleSccs::PolarizationSolverParameters solver;
+    sccs_cfg_input(input, config, solver);
+    if (this->ucell_ != nullptr)
+    {
+        const std::string structure_warning = check_sccs_cell(config, *this->ucell_);
+        if (!structure_warning.empty())
+        {
+            ModuleBase::WARNING("Potential::make_sccs_pot", structure_warning);
+        }
+        const std::string charge_warning = check_charge(config, *this->ucell_, input.nelec);
+        if (!charge_warning.empty())
+        {
+            ModuleBase::WARNING("Potential::make_sccs_pot", charge_warning);
+        }
+    }
+    return new PotSccs(this->rho_basis_, config, solver, input.nelec, resume);
+}
 
-PotBase* Potential::get_pot_type(const std::string& pot_type)
+PotBase* Potential::get_pot_type(const std::string& pot_type, const Input_para& input, const SccsResume& resume)
 {
     ModuleBase::TITLE("Potential", "get_pot_type");
     if (pot_type == "local")
@@ -34,11 +56,12 @@ PotBase* Potential::get_pot_type(const std::string& pot_type)
     }
     else if (pot_type == "xc")
     {
-        return new PotXC(PARAM.globalv.domag, PARAM.globalv.domag_z, PARAM.inp.gga_grad, this->rho_basis_, this->etxc_, this->vtxc_, &(this->vofk_eff));
+        const bool xc_gpu = input.device_xc == "gpu";
+        return new PotXC(PARAM.globalv.domag, PARAM.globalv.domag_z, input.gga_grad, xc_gpu,
+                         this->rho_basis_, this->etxc_, this->vtxc_, &(this->vofk_eff));
     }
     else if (pot_type == "pcc" || pot_type == "pcc_2d")
     {
-        const Input_para& input = PARAM.inp;
         const double electron_count = input.nelec;
         if (pot_type == "pcc")
         {
@@ -47,13 +70,17 @@ PotBase* Potential::get_pot_type(const std::string& pot_type)
         const int open_axis = input.pcc_2d_axis;
         return new PotPcc(this->rho_basis_, PotPcc::Dimension::slab, open_axis, electron_count);
     }
+    else if (pot_type == "sccs")
+    {
+        return this->make_sccs_pot(input, resume);
+    }
     else if (pot_type == "surchem")
     {
         return new PotSurChem(this->rho_basis_, this->structure_factors_, this->v_eff_fixed.data(), this->solvent_);
     }
     else if (pot_type == "efield")
     {
-        return new PotEfield(this->rho_basis_, this->ucell_, this->solvent_, PARAM.inp.dip_cor_flag);
+        return new PotEfield(this->rho_basis_, this->ucell_, this->solvent_, input.dip_cor_flag);
     }
     else if (pot_type == "gatefield")
     {
@@ -63,6 +90,18 @@ PotBase* Potential::get_pot_type(const std::string& pot_type)
     {
         // The RT-TDDFT ESolver injects this manager before potential
         // registration so the potential does not own a separate time counter.
+        if (input.td_stype == 3)
+        {
+            if (!this->td_field_manager_)
+            {
+                ModuleBase::WARNING_QUIT("Potential::get_pot_type", "Periodic dipole sources require a field manager.");
+            }
+            if (!dipole_grid_)
+            {
+                dipole_grid_ = std::make_shared<PeriodicDipoleGrid>(*rho_basis_, *ucell_, *td_field_manager_);
+            }
+            return new PotPeriodicDipole(*ucell_, dipole_grid_, td_field_manager_);
+        }
         return new H_TDDFT_pw(this->rho_basis_, this->ucell_, this->td_field_manager_);
     }
 #ifdef __MLALGO
@@ -73,7 +112,7 @@ PotBase* Potential::get_pot_type(const std::string& pot_type)
 #endif
     else if (pot_type == "dfthalf")
     {
-        return new PotSep(&(this->structure_factors_->strucFac), this->rho_basis_, this->vsep_cell);
+        return new PotSep(this->rho_basis_, *this->vsep_r_);
     }
     else
     {

@@ -97,7 +97,7 @@ void toW90_LCAO::count_delta_k(const UnitCell& ucell, const K_Vectors& kv)
     delta_k_all.resize(delta_k_all_tmp.size());
 
     int index = 0;
-    for (auto& delta_k: delta_k_all_tmp)
+    for (const Coordinate_3D& delta_k: delta_k_all_tmp)
     {
         delta_k_all_index[delta_k] = index;
         delta_k_all[index] = delta_k;
@@ -115,8 +115,8 @@ void toW90_LCAO::unkdotkb(const UnitCell& ucell,
 {
     Mmn.create(num_bands, num_bands);
 
-    int row = this->ParaV->get_row_size();
-    int col = this->ParaV->get_col_size();
+    int row = this->ParaV->para_2d().nrloc();
+    int col = this->ParaV->para_2d().ncloc();
     int nloc = row * col;
     std::vector<std::complex<double>> midmatrix(nloc);
 
@@ -128,8 +128,8 @@ void toW90_LCAO::unkdotkb(const UnitCell& ucell,
     int delta_k_index = delta_k_all_index[temp_dk];
 
     hamilt::HContainer<std::complex<double>>* tmp_FR_container = FR[delta_k_index].get_FR_pointer();
-    auto row_indexes = ParaV->get_indexes_row();
-    auto col_indexes = ParaV->get_indexes_col();
+    std::vector<int> row_indexes = ParaV->get_indexes_row();
+    std::vector<int> col_indexes = ParaV->get_indexes_col();
 
     for (int iap = 0; iap < tmp_FR_container->size_atom_pairs(); ++iap)
     {
@@ -141,7 +141,7 @@ void toW90_LCAO::unkdotkb(const UnitCell& ucell,
         int col_size = ParaV->get_ncol_atom(atom_j);
         for (int iR = 0; iR < tmp_FR_container->get_atom_pair(iap).get_R_size(); ++iR)
         {
-            auto& matrix = tmp_FR_container->get_atom_pair(iap).get_HR_values(iR);
+            hamilt::BaseMatrix<std::complex<double>>& matrix = tmp_FR_container->get_atom_pair(iap).get_HR_values(iR);
             const ModuleBase::Vector3<int> r_index = tmp_FR_container->get_atom_pair(iap).get_R_index(iR);
             ModuleBase::Vector3<double> dR
                 = ModuleBase::Vector3<double>(r_index.x, r_index.y, r_index.z) * ucell.latvec;
@@ -150,11 +150,11 @@ void toW90_LCAO::unkdotkb(const UnitCell& ucell,
             for (int i = 0; i < row_size; ++i)
             {
                 int mu = row_indexes[start_i + i];
-                int ir = ParaV->global2local_row(mu);
+                int ir = ParaV->para_2d().irloc(mu);
                 for (int j = 0; j < col_size; ++j)
                 {
                     int nu = col_indexes[start_j + j];
-                    int ic = ParaV->global2local_col(nu);
+                    int ic = ParaV->para_2d().icloc(nu);
                     int index = ic * row + ir;
                     midmatrix[index] += kRn_phase * matrix.get_value(i, j);
                 }
@@ -182,16 +182,16 @@ void toW90_LCAO::unkdotkb(const UnitCell& ucell,
             &psi_in(ik, 0, 0),
             one,
             one,
-            this->ParaV->desc,
+            this->ParaV->para_2d().desc(),
             midmatrix.data(),
             one,
             one,
-            this->ParaV->desc,
+            this->ParaV->para_2d().desc(),
             beta,
             C_matrix.data(),
             one,
             one,
-            this->ParaV->desc);
+            this->ParaV->para_2d().desc());
 
     ScalapackConnector::gemm(transb,
             transb,
@@ -202,16 +202,16 @@ void toW90_LCAO::unkdotkb(const UnitCell& ucell,
             C_matrix.data(),
             one,
             one,
-            this->ParaV->desc,
+            this->ParaV->para_2d().desc(),
             &psi_in(ikb, 0, 0),
             one,
             one,
-            this->ParaV->desc,
+            this->ParaV->para_2d().desc(),
             beta,
             out_matrix.data(),
             one,
             one,
-            this->ParaV->desc);
+            this->ParaV->para_2d().desc());
 #endif
 
     int count_m = -1;
@@ -222,7 +222,7 @@ void toW90_LCAO::unkdotkb(const UnitCell& ucell,
 }
         count_m++;
 
-        int ir = this->ParaV->global2local_row(m);
+        int ir = this->ParaV->para_2d().irloc(m);
         if (ir >= 0)
         {
             int count_n = -1;
@@ -233,7 +233,7 @@ void toW90_LCAO::unkdotkb(const UnitCell& ucell,
 }
                 count_n++;
 
-                int ic = this->ParaV->global2local_col(n);
+                int ic = this->ParaV->para_2d().icloc(n);
                 if (ic >= 0)
                 {
                     int index = ic * row + ir;
@@ -267,7 +267,7 @@ void toW90_LCAO::produce_basis_orb()
             orbs[T][L].resize(orb_.Phi[T].getNchi(L));
             for (int N = 0; N < orb_.Phi[T].getNchi(L); ++N)
             {
-                const auto& orb_origin = orb_.Phi[T].PhiLN(L, N);
+                const Numerical_Orbital_Lm& orb_origin = orb_.Phi[T].PhiLN(L, N);
                 orbs[T][L][N].set_orbital_info(orb_origin.getLabel(),
                                                orb_origin.getType(),
                                                orb_origin.getL(),
@@ -301,7 +301,7 @@ void toW90_LCAO::produce_trial_in_lcao()
         r[ir] = ir * dr;
     }
 
-    const auto& orb_origin = orb_.Phi[orb_r_ntype].PhiLN(0, 0);
+    const Numerical_Orbital_Lm& orb_origin = orb_.Phi[orb_r_ntype].PhiLN(0, 0);
 
     std::vector<double> psi(mesh_r);
     std::vector<double> psir(mesh_r);
@@ -414,12 +414,12 @@ void toW90_LCAO::produce_trial_in_lcao()
 
 void toW90_LCAO::construct_overlap_table_project()
 {
-    int row = this->ParaV->get_row_size();
+    int row = this->ParaV->para_2d().nrloc();
     int global_ir = 0;
 
     for (int ir = 0; ir < row; ir += npol_)
     {
-        global_ir = ParaV->local2global_row(ir);
+        global_ir = ParaV->para_2d().irglb(ir);
         int orb_index_row = global_ir / npol_;
 
         for (int wannier_index = 0; wannier_index < num_wannier; wannier_index++)
@@ -458,11 +458,11 @@ void toW90_LCAO::construct_overlap_table_project()
         }
     }
 
-    for (auto& co1: center2_orb11_A)
+    for (std::pair<const std::size_t, std::map<std::size_t, std::map<std::size_t, Center2_Orb::Orb11>>>& co1: center2_orb11_A)
     {
-        for (auto& co2: co1.second)
+        for (std::pair<const std::size_t, std::map<std::size_t, Center2_Orb::Orb11>>& co2: co1.second)
         {
-            for (auto& co3: co2.second)
+            for (std::pair<const std::size_t, Center2_Orb::Orb11>& co3: co2.second)
             {
                 co3.second.init_radial_table();
             }

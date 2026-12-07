@@ -421,14 +421,37 @@ bool parse_atom_properties(std::ifstream& ifpos,
                           bool& input_angle_mag,
                           bool& set_element_mag_zero)
 {
-    std::string tmpid;
-    tmpid = ifpos.get();
+    // Per-atom duplicate-detection flags for the optional properties below.
+    // They are only consumed inside this function, so they stay local to the
+    // call instead of inflating the signature.
+    bool input_lambda = false;
+    bool input_sc = false;
+    bool input_mag = false;
+    bool input_angle1 = false;
+    bool input_angle2 = false;
+    bool input_m = false;
+    bool input_v = false;
 
-    if( (int)tmpid[0] < 0 )
+    std::string tmpid;
+    if (ifpos.fail())
     {
+        // the coordinate triplet itself failed to extract: fewer coordinate
+        // lines than the declared atom count
         std::cout << "read_atom_positions, mismatch in atom number for atom type: "
                   << atom.label << std::endl;
         exit(1);
+    }
+    const int next_char = ifpos.get();
+    if (next_char == std::char_traits<char>::eof())
+    {
+        // a complete final triplet ending exactly at EOF has no optional
+        // properties; treat the clean EOF as end-of-line instead of a
+        // mismatch (the legacy signed-char check was also non-portable)
+        tmpid = "\n";
+    }
+    else
+    {
+        tmpid = std::string(1, static_cast<char>(next_char));
     }
 
     // read if catch goodbit before "\n" and "#"
@@ -450,14 +473,28 @@ bool parse_atom_properties(std::ifstream& ifpos,
         }
         if ( tmpid == "m" )
         {
+            if (input_m)
+            {
+                ModuleBase::WARNING_QUIT("read_atom_positions", "m is repeated for the same atom.");
+            }
             ifpos >> mv.x >> mv.y >> mv.z;
+            input_m = true;
         }
         else if ( tmpid == "v" ||tmpid == "vel" || tmpid == "velocity" )
         {
+            if (input_v)
+            {
+                ModuleBase::WARNING_QUIT("read_atom_positions", "v/vel/velocity is repeated for the same atom.");
+            }
             ifpos >> atom.vel[ia].x >> atom.vel[ia].y >> atom.vel[ia].z;
+            input_v = true;
         }
         else if ( tmpid == "mag" || tmpid == "magmom")
         {
+            if (input_mag)
+            {
+                ModuleBase::WARNING_QUIT("read_atom_positions", "mag is repeated for the same atom.");
+            }
             set_element_mag_zero = true;
             double tmpamg=0;
             ifpos >> tmpamg;
@@ -483,23 +520,38 @@ bool parse_atom_properties(std::ifstream& ifpos,
                 ifpos.putback(tmp);
                 atom.mag[ia]=tmpamg;
             }
+            input_mag = true;
         }
         else if ( tmpid == "angle1")
         {
+            if (input_angle1)
+            {
+                ModuleBase::WARNING_QUIT("read_atom_positions", "angle1 is repeated for the same atom.");
+            }
             ifpos >> atom.angle1[ia];
             atom.angle1[ia]=atom.angle1[ia]/180 *ModuleBase::PI;
             input_angle_mag=true;
             set_element_mag_zero = true;
+            input_angle1 = true;
         }
         else if ( tmpid == "angle2")
         {
+            if (input_angle2)
+            {
+                ModuleBase::WARNING_QUIT("read_atom_positions", "angle2 is repeated for the same atom.");
+            }
             ifpos >> atom.angle2[ia];
             atom.angle2[ia]=atom.angle2[ia]/180 *ModuleBase::PI;
             input_angle_mag=true;
             set_element_mag_zero = true;
+            input_angle2 = true;
         }
         else if ( tmpid == "lambda")
         {
+            if (input_lambda)
+            {
+                ModuleBase::WARNING_QUIT("read_atom_positions", "lambda is repeated for the same atom.");
+            }
             double tmplam=0;
             ifpos >> tmplam;
             tmp=ifpos.get();
@@ -516,11 +568,14 @@ bool parse_atom_properties(std::ifstream& ifpos,
             else
             {
                 ifpos.putback(tmp);
+                atom.lambda[ia].x = 0.0;
+                atom.lambda[ia].y = 0.0;
                 atom.lambda[ia].z=tmplam;
             }
             atom.lambda[ia].x /= ModuleBase::Ry_to_eV;
             atom.lambda[ia].y /= ModuleBase::Ry_to_eV;
             atom.lambda[ia].z /= ModuleBase::Ry_to_eV;
+            input_lambda = true;
         }
         else if ( tmpid == "f" || tmpid == "force" || tmpid == "forces" )
         {
@@ -535,6 +590,10 @@ bool parse_atom_properties(std::ifstream& ifpos,
         }
         else if ( tmpid == "sc")
         {
+            if (input_sc)
+            {
+                ModuleBase::WARNING_QUIT("read_atom_positions", "sc is repeated for the same atom.");
+            }
             double tmplam=0;
             ifpos >> tmplam;
             tmp=ifpos.get();
@@ -551,8 +610,11 @@ bool parse_atom_properties(std::ifstream& ifpos,
             else
             {
                 ifpos.putback(tmp);
+                atom.constrain[ia].x = 0;
+                atom.constrain[ia].y = 0;
                 atom.constrain[ia].z=tmplam;
             }
+            input_sc = true;
         }
     }
     // move to next line
@@ -646,7 +708,14 @@ bool read_atom_type_header(int it, UnitCell& ucell,
     // (3) read in atom number
     //=========================
     int na = 0;
-    ModuleBase::GlobalFunc::READ_VALUE(ifpos, na);
+    ifpos >> na;
+    if (ifpos.fail())
+    {
+        ofs_warning << " Error: failed to read the number of atoms for this atom type." << std::endl;
+        return false;
+    }
+    std::string na_rest_of_line;
+    std::getline(ifpos, na_rest_of_line);
     ucell.atoms[it].na = na;
 
     ModuleBase::GlobalFunc::OUT(ofs_running,"Number of atoms for this type",na);

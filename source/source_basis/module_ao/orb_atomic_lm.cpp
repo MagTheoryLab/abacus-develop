@@ -436,12 +436,9 @@ void Numerical_Orbital_Lm::cal_kradial(void)
     //integration directly
     for (int ik = 0; ik < nk; ik++)
     {
-        ModuleBase::Sphbes::Spherical_Bessel(
-                this->nr, 
-                ModuleBase::GlobalFunc::VECTOR_TO_PTR(this->r_radial), 
-                this->k_radial[ik], 
-                this->angular_momentum_l, 
-                jl);
+        ModuleBase::Sphbes::sphbesj(
+            this->nr, ModuleBase::GlobalFunc::VECTOR_TO_PTR(this->r_radial), this->k_radial[ik],
+            this->angular_momentum_l, jl);
 
         for (int ir = 0; ir < nr; ir++)
         {
@@ -527,7 +524,7 @@ void Numerical_Orbital_Lm::cal_kradial_sbpool(void)
     }
 
     ModuleBase::Sph_Bessel_Recursive::D2* pSB = nullptr;
-    for( auto & sb : ModuleBase::Sph_Bessel_Recursive_Pool::D2::sb_pool )
+    for( ModuleBase::Sph_Bessel_Recursive::D2& sb : ModuleBase::Sph_Bessel_Recursive_Pool::D2::sb_pool )
     {
         if( this->dk * dr == sb.get_dx() )
         {
@@ -596,7 +593,7 @@ void Numerical_Orbital_Lm::cal_rradial_sbpool(void)
     }
 
     ModuleBase::Sph_Bessel_Recursive::D2* pSB = nullptr;
-    for( auto & sb : ModuleBase::Sph_Bessel_Recursive_Pool::D2::sb_pool )
+    for( ModuleBase::Sph_Bessel_Recursive::D2& sb : ModuleBase::Sph_Bessel_Recursive_Pool::D2::sb_pool )
     {
         if( dr * dk == sb.get_dx() )
         {

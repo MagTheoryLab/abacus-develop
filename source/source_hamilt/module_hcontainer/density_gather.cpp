@@ -131,7 +131,7 @@ DensityGather::DensityGather(const HContainer<double>& source,
     Parallel_Reduce::reduce_max(max_peer);
     const int peer_values = std::max(1, max_peer);
     p.world_rank = Parallel_Common::communicator_rank(MPI_COMM_WORLD);
-    const int layout_size = p.orbitals->get_dim0() * p.orbitals->get_dim1();
+    const int layout_size = p.orbitals->para_2d().nrproc() * p.orbitals->para_2d().ncproc();
     int replicated_layout = layout_size != p.size;
     Parallel_Reduce::reduce_max(replicated_layout);
     // A replicated layout can overwrite the same slots from different sources.

@@ -66,7 +66,10 @@ set(_abacus_feature_definitions
     $<$<BOOL:${ENABLE_LIBRI}>:TEST_EXX_LCAO=0>
     $<$<BOOL:${ENABLE_LIBRI}>:TEST_EXX_RADIAL=1>
     $<$<BOOL:${ENABLE_LIBXC}>:__LIBXC>
+    $<$<BOOL:${ENABLE_LIBXC_CUDA}>:ABACUS_LIBXC_CUDA>
+    $<$<BOOL:${_libxc_requires_host_flag}>:ABACUS_LIBXC_REQUIRES_HOST_FLAG>
     $<$<BOOL:${ENABLE_DFTD4}>:__DFTD4>
+    $<$<BOOL:${ENABLE_NEP}>:__NEP>
     $<$<BOOL:${MATH_INFO}>:GATHER_INFO>)
 
 if(ABACUS_COMMIT_INFO_INCLUDE_DIR)
@@ -85,9 +88,6 @@ if(DEFINED DeePMD_DIR)
   if(DeePMDC_FOUND)
     list(APPEND _abacus_feature_definitions __DPMDC)
   endif()
-endif()
-if(DEFINED NEP_DIR AND NEP_FOUND)
-  list(APPEND _abacus_feature_definitions __NEP)
 endif()
 
 target_include_directories(
@@ -157,21 +157,26 @@ target_link_libraries(abacus_link_libs INTERFACE abacus::feature_libs
 set(_abacus_linalg_libs)
 set(_abacus_linalg_include_dirs)
 
+# C_PACK is optional for DSP builds. With MT_CPACK_DIR set, the serial
+# generalized eigensolver is offloaded to cpack_zhegvx_driver from libc_pack.a;
+# otherwise the fallback in source_hsolver/cpack_zhegvx_fallback.cpp forwards it
+# to the configured LAPACK provider's zhegvx_ (see issue #8247).
 if(USE_DSP)
-  if(NOT MT_CPACK_DIR)
+  if(MT_CPACK_DIR)
+    set(_abacus_cpack_library "${MT_CPACK_DIR}/lib/libc_pack.a")
+    if(NOT EXISTS "${_abacus_cpack_library}")
+      message(
+        FATAL_ERROR
+          "MT_CPACK_DIR is set to '${MT_CPACK_DIR}' but '${_abacus_cpack_library}' does not exist."
+      )
+    endif()
+    list(APPEND _abacus_linalg_libs ${_abacus_cpack_library})
+  else()
     message(
-      FATAL_ERROR
-        "USE_DSP requires MT_CPACK_DIR to be set to the DSP C_PACK install prefix "
-        "(the directory containing lib/libc_pack.a).")
+      STATUS
+        "USE_DSP without MT_CPACK_DIR: C_PACK disabled, the serial generalized "
+        "eigensolver falls back to the configured LAPACK provider (zhegvx).")
   endif()
-  set(_abacus_cpack_library "${MT_CPACK_DIR}/lib/libc_pack.a")
-  if(NOT EXISTS "${_abacus_cpack_library}")
-    message(
-      FATAL_ERROR
-        "MT_CPACK_DIR is set to '${MT_CPACK_DIR}' but '${_abacus_cpack_library}' does not exist."
-    )
-  endif()
-  list(APPEND _abacus_linalg_libs ${_abacus_cpack_library})
 endif()
 
 if(USE_KML)
@@ -238,9 +243,20 @@ endif()
 # the standalone BLAS/LAPACK/ScaLAPACK above so that the linker resolves the
 # BLAS symbols from the standalone BLAS instead of the bundled copy.
 if(USE_DSP)
+  # mtfftblas_v1.4.1c renamed libmtblasdev.a to libmtblasfftdev.a; accept both.
+  find_library(
+    MTBLASDEV_LIB
+    NAMES mtblasfftdev mtblasdev
+    PATHS ${MTBLAS_FFT_DIR}/libmtblas/lib
+    NO_DEFAULT_PATH)
+  if(NOT MTBLASDEV_LIB)
+    message(
+      FATAL_ERROR
+        "USE_DSP requires libmtblasfftdev.a (mtfftblas >= v1.4.1c) or libmtblasdev.a "
+        "under ${MTBLAS_FFT_DIR}/libmtblas/lib, but neither was found.")
+  endif()
   list(APPEND _abacus_linalg_libs ${MTBLAS_FFT_DIR}/libmtblas/lib/libmtblas.a
-       ${MTBLAS_FFT_DIR}/libmtblas/lib/libmtblasdev.a
-       ${MTBLAS_FFT_DIR}/libmtblas/lib/libmtfft.a)
+       ${MTBLASDEV_LIB} ${MTBLAS_FFT_DIR}/libmtblas/lib/libmtfft.a)
 endif()
 
 target_link_libraries(abacus_linalg_libs INTERFACE ${_abacus_linalg_libs})
@@ -279,9 +295,10 @@ set(_abacus_feature_libs
     $<$<BOOL:${ENABLE_PEXSI}>:PEXSI::PEXSI>
     $<$<BOOL:${ENABLE_CNPY}>:cnpy>
     $<$<BOOL:${ENABLE_CNPY}>:ZLIB::ZLIB>
-    $<$<BOOL:${ENABLE_LIBRI}>:cereal::cereal>
+    $<$<BOOL:${ENABLE_LIBRI}>:LibRI::LibRI>
     $<$<BOOL:${ENABLE_LIBXC}>:Libxc::xc>
-    $<$<BOOL:${ENABLE_PLUMED}>:PLUMED::plumed>)
+    $<$<BOOL:${ENABLE_PLUMED}>:PLUMED::plumed>
+    $<$<BOOL:${ENABLE_NEP}>:nep::nep_cpu>)
 set(_abacus_feature_include_dirs)
 set(_abacus_feature_compile_options)
 
@@ -312,11 +329,6 @@ if(ENABLE_CNPY)
   endif()
 endif()
 
-if(ENABLE_LIBRI)
-  list(APPEND _abacus_feature_include_dirs ${LIBRI_DIR}/include
-       ${LIBCOMM_DIR}/include)
-endif()
-
 if(DEFINED DeePMD_DIR)
   if(DeePMDC_FOUND)
     list(APPEND _abacus_feature_libs DeePMD::deepmd_c)
@@ -324,10 +336,6 @@ if(DEFINED DeePMD_DIR)
     list(APPEND _abacus_feature_libs DeePMD::deepmd_cc)
   endif()
   list(APPEND _abacus_feature_include_dirs ${DeePMD_DIR}/include)
-endif()
-
-if(DEFINED NEP_DIR AND NEP_FOUND)
-  list(APPEND _abacus_feature_libs NEP::nep)
 endif()
 
 if(DEFINED TensorFlow_DIR AND TensorFlow_FOUND)
@@ -403,13 +411,15 @@ target_compile_options(abacus_compile_requirements
 foreach(
   _abacus_feature_target IN
   ITEMS nlohmann_json::nlohmann_json
+        LibRI::LibRI
+        ddla::ddla
         cereal::cereal
         ELPA::ELPA
         Libxc::xc
         dftd4::dftd4
         DeePMD::deepmd_c
         DeePMD::deepmd_cc
-        NEP::nep
+        nep::nep_cpu
         TensorFlow::tensorflow_cc
         ZLIB::ZLIB
         PEXSI::PEXSI
@@ -634,6 +644,9 @@ list(
   device_srcs
   source_pw/module_pwdft/kernels/projector_gradient_op.cpp
   source_pw/module_pwdft/kernels/nonlocal_op.cpp
+  source_pw/module_rt/kernels/ion_pi_op.cpp
+  source_pw/module_rt/kernels/nl_current_op.cpp
+  source_pw/module_rt/kernels/ion_deriv_op.cpp
   source_pw/module_pwdft/kernels/veff_op.cpp
   source_pw/module_pwdft/kernels/ekinetic_op.cpp
   source_pw/module_pwdft/kernels/meta_op.cpp
@@ -641,7 +654,7 @@ list(
   source_basis/module_pw/kernels/pw_op.cpp
   source_hsolver/kernels/hegvd_op.cpp
   source_hsolver/kernels/bpcg_kernel_op.cpp
-  source_hsolver/kernels/linear_op.cpp
+  source_hsolver/module_linalg/kernels/linear_op.cpp
   source_estate/kernels/elecstate_op.cpp
   source_base/module_device/device.cpp
   source_base/module_device/device_helpers.cpp
@@ -652,7 +665,7 @@ list(
   source_pw/module_pwdft/kernels/force_op.cpp
   source_pw/module_pwdft/kernels/stress_op.cpp
   source_pw/module_pwdft/kernels/onsite_op.cpp
-  source_pw/module_pwdft/kernels/wf_op.cpp
+  source_cell/kernels/wf_op.cpp
   source_pw/module_pwdft/kernels/vnl_op.cpp
   source_base/kernels/math_ylm_op.cpp
   source_hamilt/module_xc/kernels/xc_functional_op.cpp
@@ -667,6 +680,9 @@ if(USE_CUDA)
     device_srcs
     source_pw/module_pwdft/kernels/cuda/projector_gradient_op.cu
     source_pw/module_pwdft/kernels/cuda/nonlocal_op.cu
+    source_pw/module_rt/kernels/cuda/ion_pi_op.cu
+    source_pw/module_rt/kernels/cuda/nl_current_op.cu
+    source_pw/module_rt/kernels/cuda/ion_deriv_op.cu
     source_pw/module_pwdft/kernels/cuda/veff_op.cu
     source_pw/module_pwdft/kernels/cuda/ekinetic_op.cu
     source_pw/module_pwdft/kernels/cuda/meta_op.cu
@@ -675,19 +691,22 @@ if(USE_CUDA)
     source_basis/module_pw/kernels/cuda/pw_op.cu
     source_basis/module_pw/kernels/cuda/pw_distributed_fft_op.cu
     source_hsolver/kernels/cuda/hegvd_op.cu
+    source_hsolver/kernels/cuda/fixed_overlap.cu
     source_hsolver/kernels/cuda/bpcg_kernel_op.cu
-    source_hsolver/kernels/cuda/linear_op.cu
+    source_hsolver/module_linalg/kernels/cuda/linear_op.cu
     source_estate/kernels/cuda/elecstate_op.cu
+    source_estate/kernels/cuda/hartree_op.cu
     source_base/module_device/cuda/memory_op.cu
     source_pw/module_pwdft/kernels/cuda/force_op.cu
     source_pw/module_pwdft/kernels/cuda/stress_op.cu
-    source_pw/module_pwdft/kernels/cuda/wf_op.cu
+    source_cell/kernels/cuda/wf_op.cu
     source_pw/module_pwdft/kernels/cuda/vnl_op.cu
     source_base/module_device/cuda_compat.cpp
     source_base/kernels/cuda/math_ylm_op.cu
     source_base/kernels/cuda/math_kernel_op.cu
     source_base/kernels/cuda/math_kernel_op_vec.cu
     source_hamilt/module_xc/kernels/cuda/xc_functional_op.cu
+    source_hamilt/module_xc/kernels/cuda/ncgga_sf_op.cu
     source_pw/module_ofdft/kernels/cuda/kedf_wt_gpu.cu
     source_pw/module_pwdft/kernels/cuda/cal_density_real_op.cu
     source_pw/module_pwdft/kernels/cuda/mul_potential_op.cu
@@ -722,6 +741,9 @@ if(USE_ROCM)
     STATIC
     source_pw/module_pwdft/kernels/rocm/projector_gradient_op.hip.cu
     source_pw/module_pwdft/kernels/rocm/nonlocal_op.hip.cu
+    source_pw/module_rt/kernels/rocm/ion_pi_op.hip.cu
+    source_pw/module_rt/kernels/rocm/nl_current_op.hip.cu
+    source_pw/module_rt/kernels/rocm/ion_deriv_op.hip.cu
     source_pw/module_pwdft/kernels/rocm/veff_op.hip.cu
     source_pw/module_pwdft/kernels/rocm/ekinetic_op.hip.cu
     source_pw/module_pwdft/kernels/rocm/meta_op.hip.cu
@@ -730,12 +752,12 @@ if(USE_ROCM)
     source_basis/module_pw/kernels/rocm/pw_op.hip.cu
     source_hsolver/kernels/rocm/hegvd_op.hip.cu
     source_hsolver/kernels/rocm/bpcg_kernel_op.hip.cu
-    source_hsolver/kernels/rocm/linear_op.hip.cu
+    source_hsolver/module_linalg/kernels/rocm/linear_op.hip.cu
     source_estate/kernels/rocm/elecstate_op.hip.cu
     source_base/module_device/rocm/memory_op.hip.cu
     source_pw/module_pwdft/kernels/rocm/force_op.hip.cu
     source_pw/module_pwdft/kernels/rocm/stress_op.hip.cu
-    source_pw/module_pwdft/kernels/rocm/wf_op.hip.cu
+    source_cell/kernels/rocm/wf_op.hip.cu
     source_pw/module_pwdft/kernels/rocm/vnl_op.hip.cu
     source_base/kernels/rocm/math_kernel_op.hip.cu
     source_base/kernels/rocm/math_kernel_op_vec.hip.cu
@@ -774,9 +796,11 @@ target_link_libraries(
           driver
           esolver
           hsolver
+          hsolver_linalg
           hamilt_general
           elecstate
           module_pwdft
+          module_rt_pw
           module_proj
           nao_smoothgen
           module_ofdft
@@ -789,6 +813,7 @@ target_link_libraries(
           io_basic
           io_input
           surchem
+          sccs
           neighbor_search
           domain_decomposition
           neighbor
@@ -797,6 +822,7 @@ target_link_libraries(
           planewave
           symmetry
           cell
+          structure_factor
           parameter
           psi_overall_init
           psi_init
@@ -820,6 +846,7 @@ if(ENABLE_LCAO)
             gint
             hcontainer
             numerical_atomic_orbitals
+            op
             lr
             rdmft)
   if(ENABLE_LIBRI)
@@ -851,6 +878,14 @@ target_link_libraries(${ABACUS_BIN_NAME} PRIVATE abacus::link_libs)
 
 # Torch includes some LAPACK routines, but with floating-point exceptions.
 if(ENABLE_MLALGO OR DEFINED Torch_DIR)
+  # Direct Torch entries precede transitive interface dependencies in the final
+  # link line. Keep MKL explicit here so BLAS does not bind to Torch's bundled
+  # implementation while also using the external MKL threading runtime.
+  if(MKL_FOUND)
+    get_target_property(_deepks_mkl_link abacus::mkl INTERFACE_LINK_LIBRARIES)
+    target_link_libraries(${ABACUS_BIN_NAME} PRIVATE ${_deepks_mkl_link})
+    unset(_deepks_mkl_link)
+  endif()
   target_link_libraries(${ABACUS_BIN_NAME} PRIVATE ${TORCH_LIBRARIES})
 endif()
 
@@ -863,6 +898,8 @@ abacus_apply_build_options(${ABACUS_BIN_NAME})
 # available. Unit tests are added by source subdirectories through AddTest().
 if(BUILD_TESTING)
   add_subdirectory("${ABACUS_TEST_DIR}" "${PROJECT_BINARY_DIR}/tests")
+  add_subdirectory("${PROJECT_SOURCE_DIR}/interfaces/Wannier90_interface"
+                   "${PROJECT_BINARY_DIR}/interfaces/Wannier90_interface")
 endif()
 
 install(PROGRAMS ${ABACUS_BIN_PATH} TYPE BIN)

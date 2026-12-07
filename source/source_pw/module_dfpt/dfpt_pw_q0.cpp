@@ -13,21 +13,25 @@
 
 #include "dfpt_pw_data.h"
 #include "source_base/timer.h"
+#include "source_base/tool_quit.h"
 #include "source_base/tool_title.h"
 
 #include <cmath>
 #include <complex>
 #include <cstdlib>
+#include <iomanip>
 #include <iostream>
+#include <sstream>
 #include <vector>
 
 namespace ModuleDFPT
 {
 
-void DFPT_PW::Impl::vel_diag_part(int ik,
-                                  int a,
-                                  int nbands,
-                                  std::vector<std::vector<std::complex<double>>>& vel) const
+void DFPT_PW::Impl::vel_diag_part(
+    int ik,
+    int a,
+    int nbands,
+    std::vector<std::vector<std::complex<double>>> &vel) const
 {
     // dH/dk_a |psi> diagonal kinetic part:
     //   - d/dk_a ( (hbar^2/2m) (k+G)^2 ) = hbar^2 (k+G)_a,
@@ -45,15 +49,16 @@ void DFPT_PW::Impl::vel_diag_part(int ik,
     }
 }
 
-void DFPT_PW::Impl::vel_nl_per_atom(int ik,
-                                    int a,
-                                    int it,
-                                    int ia,
-                                    int nbands,
-                                    const std::vector<ModuleBase::Vector3<double>>& gk,
-                                    std::vector<std::vector<std::complex<double>>>& vel)
+void DFPT_PW::Impl::vel_nl_per_atom(
+    int ik,
+    int a,
+    int it,
+    int ia,
+    int nbands,
+    const std::vector<ModuleBase::Vector3<double>> &gk,
+    std::vector<std::vector<std::complex<double>>> &vel)
 {
-    const pseudo& ncpp = ucell_->atoms[it].ncpp;
+    const pseudo &ncpp = ucell_->atoms[it].ncpp;
     const int nh = ncpp.nh;
     if (nh == 0)
     {
@@ -133,12 +138,13 @@ void DFPT_PW::Impl::vel_nl_per_atom(int ik,
     }
 }
 
-void DFPT_PW::Impl::pos_per_band_solve(int ik,
-                                       int a,
-                                       int nbands,
-                                       int lin_max,
-                                       double lin_thr,
-                                       std::vector<std::vector<std::vector<std::complex<double>>>>& yvec)
+void DFPT_PW::Impl::pos_per_band_solve(
+    int ik,
+    int a,
+    int nbands,
+    int lin_max,
+    double lin_thr,
+    std::vector<std::vector<std::vector<std::complex<double>>>> &yvec)
 {
     const bool dbg = (getenv("DFPT_DEBUG") != nullptr);
     const double tpiba = ucell_->tpiba;
@@ -181,13 +187,14 @@ void DFPT_PW::Impl::pos_per_band_solve(int ik,
     }
 }
 
-void DFPT_PW::Impl::efield_per_band_solve(int ik,
-                                          int a,
-                                          int nbands,
-                                          int lin_max,
-                                          double lin_thr,
-                                          const std::vector<std::vector<std::vector<std::complex<double>>>>& yr,
-                                          const std::vector<std::vector<std::complex<double>>>& dv_sc)
+void DFPT_PW::Impl::efield_per_band_solve(
+    int ik,
+    int a,
+    int nbands,
+    int lin_max,
+    double lin_thr,
+    const std::vector<std::vector<std::vector<std::complex<double>>>> &yr,
+    const std::vector<std::vector<std::complex<double>>> &dv_sc)
 {
     (void)a; // used only by caller-index semantics, kept future-proof
     for (int ib = 0; ib < nbands; ++ib)
@@ -196,8 +203,7 @@ void DFPT_PW::Impl::efield_per_band_solve(int ik,
         {
             continue;
         }
-        if (yr[ik][ib].empty() || static_cast<int>(dv_sc.size()) != nbands
-            || yr[ik][ib].size() != dv_sc[ib].size())
+        if (yr[ik][ib].empty() || static_cast<int>(dv_sc.size()) != nbands || yr[ik][ib].size() != dv_sc[ib].size())
         {
             continue;
         }
@@ -215,12 +221,15 @@ void DFPT_PW::Impl::efield_per_band_solve(int ik,
     }
 }
 
-void DFPT_PW::Impl::stash_dpsi_efield(int q_idx, int a, int nk, int nbands)
+void DFPT_PW::Impl::stash_dpsi_efield(
+    int q_idx,
+    int a,
+    int nk,
+    int nbands)
 {
     // stash dpsi^E,a before any later solve reuses the slots
     std::vector<std::vector<std::vector<std::complex<double>>>> de(
-        nk,
-        std::vector<std::vector<std::complex<double>>>(nbands));
+        nk, std::vector<std::vector<std::complex<double>>>(nbands));
     for (int ik = 0; ik < nk; ++ik)
     {
         for (int ib = 0; ib < nbands; ++ib)
@@ -253,14 +262,13 @@ void DFPT_PW::Impl::solve_pos_resp(int q_idx)
     const ModuleBase::Vector3<double> q_cart = data_.get_qvec(q_idx) * ucell_->G;
     const int nk = gs_psi_.get_nk();
     const int nbands = gs_psi_.get_nbands();
-    const int lin_max = data_.get_max_iter();
-    const double lin_thr = data_.get_conv_thr();
+    const int lin_max = data_.get_lin_max_iter();
+    const double lin_thr = data_.get_lin_conv_thr();
 
     for (int a = 0; a < 3; ++a)
     {
         std::vector<std::vector<std::vector<std::complex<double>>>> yvec(
-            nk,
-            std::vector<std::vector<std::complex<double>>>(nbands));
+            nk, std::vector<std::vector<std::complex<double>>>(nbands));
         for (int ik = 0; ik < nk; ++ik)
         {
             if (occ_kq_[ik].empty())
@@ -295,12 +303,19 @@ void DFPT_PW::Impl::solve_efield_resp(int q_idx)
         ModuleBase::timer::end("DFPT_PW", "solve_efield_resp");
         return;
     }
+    if (ModuleSymmetry::Symmetry::symm_flag == 1 && ucell_->symm.nrotk > 1)
+    {
+        const bool electric_field = true;
+        solve_response_orbit(q_idx, electric_field);
+        ModuleBase::timer::end("DFPT_PW", "solve_efield_resp");
+        return;
+    }
     const ModuleBase::Vector3<double> q_cart = data_.get_qvec(q_idx) * ucell_->G;
     const int npw = pw_rho_->npw;
     const int nk = gs_psi_.get_nk();
     const int nbands = gs_psi_.get_nbands();
-    const int lin_max = data_.get_max_iter();
-    const double lin_thr = data_.get_conv_thr();
+    const int lin_max = data_.get_lin_max_iter();
+    const double lin_thr = data_.get_lin_conv_thr();
 
     for (int a = 0; a < 3; ++a)
     {
@@ -312,13 +327,15 @@ void DFPT_PW::Impl::solve_efield_resp(int q_idx)
         rho_.reset_mixing(q_idx);
         data_.set_drho_g(q_idx, 0, std::vector<std::complex<double>>(npw, std::complex<double>(0.0, 0.0)));
         bool converged = false;
+        int n_iter_done = 0;
+        double residual_last = 0.0;
         for (int iter = 0; iter < max_iter_ && !converged; ++iter)
         {
             // screened response potential of the mixed input density
             // (shared Impl::assemble_v_sc from dfpt_pw_solve.cpp)
             std::vector<std::complex<double>> v_sc_r;
             const std::vector<std::complex<double>> drho_in_g = data_.get_drho_g(q_idx, 0);
-            assemble_v_sc(q_cart, drho_in_g, v_sc_r);
+            assemble_v_sc(q_idx, q_cart, drho_in_g, v_sc_r);
             for (int ik = 0; ik < nk; ++ik)
             {
                 if (static_cast<int>(occ_kq_.size()) <= ik || occ_kq_[ik].empty())
@@ -338,12 +355,25 @@ void DFPT_PW::Impl::solve_efield_resp(int q_idx)
             rho_.compute_drho(gs_psi_, wg_, q_idx, data_);
             rho_.mix_drho(q_idx, data_);
             const double residual = rho_.get_residual(q_idx, data_);
+            residual_last = residual;
             converged = (residual < conv_thr_);
+            ++n_iter_done;
             if (converged)
             {
                 std::cout << "DFPT efield dir=" << a << " converged, residual=" << residual << " (iter=" << iter << ")"
                           << std::endl;
             }
+        }
+        if (!converged)
+        {
+            // same explicit non-convergence report as solve_displacement:
+            // a silently truncated E-field solve corrupts Z* / LO-TO
+            std::ostringstream oss;
+            oss << "the E-field response (dir " << static_cast<char>('x' + a)
+                << ") did not converge within dfpt_max_iter=" << max_iter_ << ": final residual " << std::scientific
+                << std::setprecision(3) << residual_last << " vs threshold " << std::setprecision(1) << conv_thr_
+                << std::defaultfloat << ". Z* / LO-TO splitting from this solve is unreliable";
+            ModuleBase::WARNING("DFPT_PW::solve_efield_resp", oss.str());
         }
         stash_dpsi_efield(q_idx, a, nk, nbands);
     }

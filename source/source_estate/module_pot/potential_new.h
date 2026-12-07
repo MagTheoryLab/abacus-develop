@@ -2,17 +2,23 @@
 #define POTENTIALNEW_H
 
 #include "pot_base.h"
+#include "pot_periodic_dipole.h"
 #include "source_base/complexmatrix.h"
+#include "source_cell/stru_fac.h"
 #include "source_hamilt/module_surchem/surchem.h"
-#include "source_pw/module_pwdft/stru_fac.h"
-#include "source_pw/module_pwdft/vsep_pw.h"
 
+#include <iosfwd>
 #include <memory>
 #include <vector>
+
+struct Input_para;
 
 namespace elecstate
 {
 class PotPcc;
+class PotSccs;
+struct SolventGridField;
+struct SccsResume;
 class TDFieldManager;
 
 /**
@@ -58,6 +64,7 @@ class Potential : public PotBase
     // charge density and potential are defined on dense grids,
     // but eff potential needs to be interpolated on smooth grids in order to compute Veff|psi>
     // Note: rho_basis_in and rho_basis_smooth_in are the same in NCPP
+    // vsep_r_in borrows the PW-owned vector; it must remain alive during potential evaluation.
     Potential(const ModulePW::PW_Basis* rho_basis_in,
               const ModulePW::PW_Basis* rho_basis_smooth_in,
               const UnitCell* ucell_in,
@@ -66,19 +73,41 @@ class Potential : public PotBase
               surchem* solvent_in,
               double* etxc_in,
               double* vtxc_in,
-              VSep* vsep_cell_in = nullptr);
+              const std::vector<double>* vsep_r_in = nullptr);
     ~Potential();
 
     // initialize potential when SCF begin
     void init_pot(const Charge* const chg);
     // initialize potential components before SCF
     void pot_register(const std::vector<std::string>& components_list);
+    void pot_register(const std::vector<std::string>& components_list, const Input_para& input);
     // update potential from current charge
     void update_from_charge(const Charge* const chg, const UnitCell* const ucell);
     // interface for SCF-converged, etxc vtxc for Energy, vnew for force_scc
     void get_vnew(const Charge* chg, ModuleBase::matrix& vnew);
 
-    PotBase* get_pot_type(const std::string& pot_type);
+    // resume is the SCCS state of the previous ionic step, used by "sccs" only.
+    PotBase* get_pot_type(const std::string& pot_type, const Input_para& input, const SccsResume& resume);
+
+    /// True while a component waits to change its model during the SCF (the
+    /// SCCS delayed start); the state is the same on every rank.
+    bool model_pending() const;
+    /// Called before SCF mixing with the pool-consistent density residual.
+    /// True only in the iteration in which a component changes its model;
+    /// log, when not null, receives a one-line notice.
+    bool update_model(int electronic_iteration, double density_residual, std::ostream* log);
+    /// sccs_debug output of the SCCS correction.
+    void write_corr_iter(std::ostream& output, int level, double residual) const;
+    // Solvation terms of the registered components; not PotBase overrides, so
+    // modules that stub Potential need not know about solvation.
+    void sum_sol_energy(double& electrostatic, double& non_electrostatic) const;
+    void sum_sol_force(const UnitCell& cell, ModuleBase::matrix& force) const;
+    const std::vector<double>* find_sol_pot() const;
+    /// Implicit-solvent fields of the registered components, for out_sol.
+    std::vector<SolventGridField> sol_out_fields() const;
+
+    /// @brief Read the shared RT-TDDFT field state.
+    const TDFieldManager* td_field_manager() const { return td_field_manager_.get(); }
 
     /**
      * @brief Inject the shared RT-TDDFT field state before potential setup.
@@ -87,6 +116,10 @@ class Potential : public PotBase
      */
     void set_td_field_manager(const std::shared_ptr<TDFieldManager>& field_manager)
     {
+        if (td_field_manager_ != field_manager)
+        {
+            dipole_grid_.reset();
+        }
         this->td_field_manager_ = field_manager;
     }
 
@@ -97,6 +130,10 @@ class Potential : public PotBase
     double get_lcao_energy_reference() const;
     const double* get_lcao_v(int is) const;
     double* get_lcao_v(int is);
+    //! Sum electronic and ionic external scalar-field energies in Ry from the registered components.
+    void td_field_energy(const Charge &charge, double *electronic, double *ionic) const;
+    //! Overwrite the preallocated matrix with the summed RT ionic field force in Ry/Bohr.
+    void td_field_force(const UnitCell &cell, ModuleBase::matrix *force) const;
 
     // interfaces to get values
     ModuleBase::matrix& get_eff_v()
@@ -237,6 +274,12 @@ class Potential : public PotBase
 
     // the registered PCC component, or nullptr when PCC is off
     const PotPcc* pcc_component() const;
+    const PotSccs* sccs_component() const;
+    PotSccs* sccs_component();
+    // The SCCS activation and warm start of an earlier ionic step are passed
+    // to the rebuilt component.
+    PotBase* make_sccs_pot(const Input_para& input, const SccsResume& resume);
+    SccsResume get_resume() const;
 
     std::vector<double> v_eff_fixed;
     ModuleBase::matrix v_eff;
@@ -267,7 +310,7 @@ class Potential : public PotBase
     const ModuleBase::matrix* vloc_ = nullptr;
     Structure_Factor* structure_factors_ = nullptr;
     surchem* solvent_ = nullptr;
-    VSep* vsep_cell = nullptr;
+    const std::vector<double>* vsep_r_ = nullptr;
     bool use_gpu_ = false;
     std::shared_ptr<TDFieldManager> td_field_manager_;
     // Physical v_eff remains available to XC/core terms and potential output.
@@ -276,6 +319,8 @@ class Potential : public PotBase
     double lcao_density_scale_ = 0.0;
     double lcao_normalization_energy_ = 0.0;
     double lcao_energy_reference_ = 0.0;
+    // Kept across component re-registration on this Potential's fixed density basis.
+    std::shared_ptr<const PeriodicDipoleGrid> dipole_grid_;
 };
 
 } // namespace elecstate
